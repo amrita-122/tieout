@@ -7,14 +7,23 @@ from typing import Any
 
 import anthropic
 
+from tieout.config import get_settings
 from tieout.llm.base import LLMResponse, T, Usage
 from tieout.llm.pricing import cost_usd
 
 
 class AnthropicProvider:
     def __init__(self, client: anthropic.Anthropic | None = None) -> None:
-        # Zero-arg client resolves ANTHROPIC_API_KEY or an `ant auth login` profile.
-        self.client = client or anthropic.Anthropic(max_retries=4)
+        # A key in .env wins; otherwise the zero-arg client resolves the
+        # ANTHROPIC_API_KEY env var or an `ant auth login` profile.
+        if client is None:
+            key = get_settings().anthropic_api_key
+            client = (
+                anthropic.Anthropic(api_key=key, max_retries=4)
+                if key
+                else anthropic.Anthropic(max_retries=4)
+            )
+        self.client = client
 
     @staticmethod
     def _usage(model: str, resp: Any, latency: float) -> Usage:
