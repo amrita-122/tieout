@@ -1,8 +1,9 @@
 """Database models and session helpers.
 
 Tables follow the data model in docs/BRIEF.md (Data model section). Stage 1
-creates only what the eval harness and naive baseline need: entities,
-documents, pages, chunks, index_versions, eval_runs.
+created entities, documents, pages, chunks, index_versions, eval_runs. Stage 2
+adds concept_aliases and the ADR 0015 columns: chunks.bbox, chunks.parent_id,
+pages.render_path.
 """
 
 from __future__ import annotations
@@ -77,6 +78,7 @@ class PageRow(Base):
     page_no: Mapped[int] = mapped_column(Integer)  # 0-based, matches FinanceBench
     page_hash: Mapped[str] = mapped_column(String(64))
     text_clean: Mapped[str] = mapped_column(Text)
+    render_path: Mapped[str | None] = mapped_column(Text)  # ADR 0015, under data/derived/
 
 
 class IndexVersionRow(Base):
@@ -99,10 +101,13 @@ class ChunkRow(Base):
         ),
         Index("ix_chunks_tsv", "tsv", postgresql_using="gin"),
         Index("ix_chunks_index_version", "index_version"),
+        Index("ix_chunks_parent_id", "parent_id"),
     )
     id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
     document_id: Mapped[int] = mapped_column(ForeignKey("documents.id", ondelete="CASCADE"))
     page_id: Mapped[int] = mapped_column(ForeignKey("pages.id", ondelete="CASCADE"))
+    # ADR 0015: parent-child retrieval; null for top-level chunks.
+    parent_id: Mapped[int | None] = mapped_column(ForeignKey("chunks.id", ondelete="CASCADE"))
     section_path: Mapped[str | None] = mapped_column(Text)
     chunk_type: Mapped[str] = mapped_column(String, default="text")  # text | table
     content: Mapped[str] = mapped_column(Text)
@@ -111,9 +116,23 @@ class ChunkRow(Base):
     acl_scope: Mapped[str] = mapped_column(String, default="public")
     index_version: Mapped[str] = mapped_column(ForeignKey("index_versions.id"))
     embedding: Mapped[list[float] | None] = mapped_column(Vector(EMBED_DIM))
+    # ADR 0015: [{page_no, l, t, r, b}] in PDF points, top-left origin (Docling provenance).
+    bbox: Mapped[list[dict[str, Any]] | None] = mapped_column(JSONB)
     tsv: Mapped[Any] = mapped_column(
         TSVECTOR, Computed("to_tsvector('english', content)", persisted=True)
     )
+
+
+class ConceptAliasRow(Base):
+    """Hand-maintained map from a reported concept tag to its canonical concept."""
+
+    __tablename__ = "concept_aliases"
+    __table_args__ = (UniqueConstraint("source", "alias"),)
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    canonical: Mapped[str] = mapped_column(String)  # e.g. "Revenue"
+    alias: Mapped[str] = mapped_column(String)  # e.g. "us-gaap:SalesRevenueNet"
+    source: Mapped[str] = mapped_column(String)  # xbrl | fir
+    note: Mapped[str | None] = mapped_column(Text)
 
 
 class EvalRunRow(Base):

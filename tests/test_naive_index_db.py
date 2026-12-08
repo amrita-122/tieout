@@ -83,7 +83,9 @@ def test_dense_search_orders_and_prefilters_acl(session: Session) -> None:
     assert all("chunk 2" not in h.content for h in hits)
     assert hits[0].doc_name == "TestCo_2020_10K" and hits[0].page_no == 3
 
-    hits_internal = dense_search(s, q, index_version="test-v", k=1, acl_scopes=("public", "internal"))
+    hits_internal = dense_search(
+        s, q, index_version="test-v", k=1, acl_scopes=("public", "internal")
+    )
     assert hits_internal[0].content == "chunk 2 revenue"
 
     row = s.query(ChunkRow).filter_by(content="chunk 0 revenue").one()

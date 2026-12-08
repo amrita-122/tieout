@@ -4,7 +4,7 @@ Live build plan. Stage order follows [ADR 0008](decisions/0008-stage-order-repor
 
 Each task is ticked only when its check passes. Anything that hits the decision gate in CLAUDE.md goes to OPEN_QUESTIONS first.
 
-**Current stage:** 2 (ingestion + retrieval engine), not started.
+**Current stage:** 2 (ingestion + retrieval engine), in progress.
 
 ## Stage 1 — Eval harness + naive baseline
 Status: **done** (2026-12-07). Row 1 is in `evals/ABLATION.md`.
@@ -43,15 +43,15 @@ Status: **done** (2026-12-07). Row 1 is in `evals/ABLATION.md`.
 **Done when:** row 1 of the ablation table is filled from a single command (dev first, then one test run).
 
 ## Stage 2 — Ingestion + retrieval engine
-Status: not started
+Status: in progress (branch `stage-2-ingestion-retrieval`)
 
 Ingestion:
-- [ ] Stage-2 schema migration:
-  - [ ] entities, documents, pages, chunks
-  - [ ] index_versions, concept_aliases
-  - [ ] proposed additions (bbox coordinates, `chunks.parent_id`, page render path). These need approval (OPEN_QUESTIONS #3).
+- [x] Stage-2 schema migration (`68fcf182851b`):
+  - [x] entities, documents, pages, chunks (created in stage 1)
+  - [x] index_versions (stage 1), concept_aliases
+  - [x] `chunks.bbox`, `chunks.parent_id`, `pages.render_path` (ADR 0015)
 - [ ] Fetch with raw_hash and skip-on-same-hash.
-- [ ] Docling parse with page numbers. Cache parsed output by raw_hash (OPEN_QUESTIONS #4).
+- [ ] Docling parse with page numbers (ADR 0014). Cache parsed output by raw_hash (ADR 0016).
 - [ ] Store Docling bounding boxes for evidence highlights.
 - [ ] Clean:
   - [ ] page furniture
@@ -259,6 +259,10 @@ Status: not started
 
 ## Session log
 <!-- newest first: YYYY-MM-DD — what was done — result/metric -->
+- 2026-12-08 — Stage 2 started on branch `stage-2-ingestion-retrieval`:
+  - **Decisions:** Docling with OCR off (ADR 0014); schema additions bbox/parent_id/render_path (ADR 0015); Docling cache by raw_hash (ADR 0016).
+  - **Schema migration** `68fcf182851b`: concept_aliases table + the three ADR 0015 columns; upgrade/downgrade round-trip and `alembic check` clean. 23 tests pass.
+  - **Implementation choices:** concept_aliases columns are `canonical, alias, source (xbrl|fir), note`, unique on (source, alias) — the brief names the table but not its columns; FK named `fk_chunks_parent_id` so downgrade works.
 - 2026-12-07 — **Stage 1 done.** Live runs completed:
   - Smoke-tested all providers: Haiku, Sonnet structured output, OpenAI embeddings.
   - **Fixes:**
