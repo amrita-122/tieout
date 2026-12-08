@@ -72,14 +72,15 @@ def test_parent_child_bbox_and_render_path(session: Session) -> None:
     parent = _chunk(doc, page)
     session.add(parent)
     session.flush()
-    child = _chunk(doc, page, parent_id=parent.id, bbox=box)
+    meta = {"caption": "Income", "scale": 1000000, "period_columns": ["FY2023", "FY2022"]}
+    child = _chunk(doc, page, parent_id=parent.id, bbox=box, meta=meta)
     session.add(child)
     session.flush()
     parent_id, child_id = parent.id, child.id
     session.expire_all()
 
     got = session.get(ChunkRow, child_id)
-    assert got is not None and got.parent_id == parent_id and got.bbox == box
+    assert got is not None and got.parent_id == parent_id and got.bbox == box and got.meta == meta
     assert session.get(PageRow, page.id).render_path.endswith("0.png")  # type: ignore[union-attr]
 
     # Deleting the parent cascades to its children.

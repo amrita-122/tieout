@@ -2,8 +2,8 @@
 
 Tables follow the data model in docs/BRIEF.md (Data model section). Stage 1
 created entities, documents, pages, chunks, index_versions, eval_runs. Stage 2
-adds concept_aliases and the ADR 0015 columns: chunks.bbox, chunks.parent_id,
-pages.render_path.
+adds concept_aliases, the ADR 0015 columns (chunks.bbox, chunks.parent_id,
+pages.render_path) and chunks.meta (ADR 0018).
 """
 
 from __future__ import annotations
@@ -118,6 +118,8 @@ class ChunkRow(Base):
     embedding: Mapped[list[float] | None] = mapped_column(Vector(EMBED_DIM))
     # ADR 0015: [{page_no, l, t, r, b}] in PDF points, top-left origin (Docling provenance).
     bbox: Mapped[list[dict[str, Any]] | None] = mapped_column(JSONB)
+    # ADR 0018: structured metadata, e.g. table {caption, units, scale, period_columns, row_range}.
+    meta: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
     tsv: Mapped[Any] = mapped_column(
         TSVECTOR, Computed("to_tsvector('english', content)", persisted=True)
     )
