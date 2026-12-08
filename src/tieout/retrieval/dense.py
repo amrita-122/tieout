@@ -34,30 +34,39 @@ class Filters:
     years: tuple[int, ...] = ()  # fiscal years, matched against documents.fiscal_period
     document_ids: tuple[int, ...] = ()
     page_ids: tuple[int, ...] = ()
+    chunk_types: tuple[str, ...] = ()  # e.g. ("table",) for the numeric route
     extra: dict[str, Any] = field(default_factory=dict)
 
     @property
     def active(self) -> bool:
-        return bool(self.entity_ids or self.years or self.document_ids or self.page_ids)
+        return bool(
+            self.entity_ids or self.years or self.document_ids or self.page_ids or self.chunk_types
+        )
+
+
+def joined(*cols: Any) -> Select[Any]:
+    """select(cols) over chunks joined to their document and page (what filters need)."""
+    return (
+        select(*cols)
+        .select_from(ChunkRow)
+        .join(DocumentRow, DocumentRow.id == ChunkRow.document_id)
+        .join(PageRow, PageRow.id == ChunkRow.page_id)
+    )
 
 
 def base_select(*cols: Any) -> Select[Any]:
-    return (
-        select(
-            ChunkRow.id,
-            DocumentRow.title,
-            PageRow.page_no,
-            ChunkRow.content,
-            *cols,
-            ChunkRow.document_id,
-            ChunkRow.page_id,
-            ChunkRow.parent_id,
-            ChunkRow.context_header,
-            ChunkRow.chunk_type,
-            ChunkRow.meta,
-        )
-        .join(DocumentRow, DocumentRow.id == ChunkRow.document_id)
-        .join(PageRow, PageRow.id == ChunkRow.page_id)
+    return joined(
+        ChunkRow.id,
+        DocumentRow.title,
+        PageRow.page_no,
+        ChunkRow.content,
+        *cols,
+        ChunkRow.document_id,
+        ChunkRow.page_id,
+        ChunkRow.parent_id,
+        ChunkRow.context_header,
+        ChunkRow.chunk_type,
+        ChunkRow.meta,
     )
 
 
@@ -85,6 +94,8 @@ def apply_filters(
         q = q.where(ChunkRow.document_id.in_(f.document_ids))
     if f.page_ids:
         q = q.where(ChunkRow.page_id.in_(f.page_ids))
+    if f.chunk_types:
+        q = q.where(ChunkRow.chunk_type.in_(f.chunk_types))
     return q
 
 

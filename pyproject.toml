@@ -9,6 +9,7 @@ requires-python = ">=3.12"
 dependencies = [
     "alembic>=1.20.1",
     "anthropic>=2.18.0",
+    "bm25s>=0.3.17",
     "docling>=2.157.0",
     "httpx>=0.29.0",
     "openai>=3.66.0",

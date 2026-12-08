@@ -136,7 +136,9 @@ def run(config_path: Path, split: str, limit: int | None, workers: int) -> dict[
 
     def one(q: Question) -> dict[str, Any]:
         res = pipe.run(q.question)
-        pages = [(c.doc_name, c.page_no) for c in res.retrieved]
+        # Score the top max(KS) of the ranked list, so MRR stays comparable across rows
+        # even when the prompt holds more chunks.
+        pages = [(c.doc_name, c.page_no) for c in res.retrieved][: max(KS)]
         verdict, ju = judge(
             llm, jc["model"], q.question, q.answer, q.justification, res.answer, jc.get("effort")
         )

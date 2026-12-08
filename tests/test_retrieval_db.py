@@ -152,3 +152,19 @@ def test_expand_parents_dedupes(session: Session, corpus: dict[str, int]) -> Non
     out = expand_parents(session, hits, k=5)
     assert [h.chunk_id for h in out] == [corpus["parent"]]
     assert out[0].content.startswith("PARENT") and out[0].page_no == 3
+
+
+def test_bm25_respects_prefilters(session: Session, corpus: dict[str, int]) -> None:
+    from tieout.retrieval.bm25 import BM25Index
+
+    bm = BM25Index(session, IV)
+    assert [h.content for h in bm.search(session, "capital expenditures")] == [
+        "capital expenditures rose"
+    ]
+    only_a = Filters(entity_ids=(corpus["TESTCO-A"],))
+    assert bm.search(session, "capital expenditures", filters=only_a) == []
+    assert bm.search(session, "capital", acl_scopes=("internal",)) == []
+    assert {h.content for h in bm.search(session, "liquidity", filters=only_a)} == {
+        "liquidity child one",
+        "liquidity child two",
+    }

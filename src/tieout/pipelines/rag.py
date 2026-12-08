@@ -1,12 +1,17 @@
 """Config-driven RAG pipeline for the stage-2 ablation rows.
 
-Every technique is a toggle in the config's `retrieval` / `generation` sections, so
-each ablation row is one config file:
+Every technique is a toggle, so each ablation row is one config file:
 
-  retrieval.mode            dense | hybrid (Postgres FTS + dense, RRF)
-  retrieval.prefilter       entity/year SQL pre-filters from the question (relaxed if empty)
-  retrieval.return_parents  child hits are replaced by their parent chunk (parent–child)
-  generation.context_headers  show each chunk's context header to the model
+  retrieval.mode             dense | hybrid (Postgres FTS + dense, RRF k=rrf_k)
+                             | hybrid_bm25 (bm25s + dense; eval-only, ADR 0011)
+  retrieval.prefilter        entity/year SQL pre-filters from the question (relaxed if empty)
+  retrieval.query_transform  none | rewrite | multi_query | hyde | decompose | route
+  retrieval.two_stage        {docs, pages, second_weight}: doc → page → chunk
+  retrieval.return_parents   child hits are replaced by their parent chunk (parent–child)
+  context.assembly           false: plain prompt; true: dedupe, budget, ordering, citations
+  generation.context_headers show each chunk's context header to the model
+
+Metrics use the ranked list (`retrieved`); the prompt may reorder it.
 """
 
 from __future__ import annotations
@@ -22,10 +27,14 @@ from tieout.db import ChunkRow, EntityRow, session_factory
 from tieout.index.embeddings import Embedder
 from tieout.llm.base import CostMeter, LLMProvider
 from tieout.pipelines.naive import SYSTEM, PipelineResult
+from tieout.retrieval.bm25 import get_index as get_bm25
+from tieout.retrieval.context import CITE_SYSTEM, assemble
 from tieout.retrieval.dense import Filters, Retrieved, dense_search
 from tieout.retrieval.filters import extract, relaxations
 from tieout.retrieval.fts import fts_search
 from tieout.retrieval.fusion import rrf
+from tieout.retrieval.transforms import Transformed, transform
+from tieout.retrieval.two_stage import doc_page_chunk
 
 
 def build_prompt(question: str, chunks: list[Retrieved], *, headers: bool) -> str:
@@ -33,7 +42,8 @@ def build_prompt(question: str, chunks: list[Retrieved], *, headers: bool) -> st
     for i, c in enumerate(chunks, 1):
         hdr = f"\n[{c.context_header}]" if headers and c.context_header else ""
         parts.append(
-            f'<document id="{i}" source="{c.doc_name}" page="{c.page_no}">{hdr}\n{c.content}\n</document>'
+            f'<document id="{i}" source="{c.doc_name}" page="{c.page_no}">{hdr}\n'
+            f"{c.content}\n</document>"
         )
     return "\n\n".join(parts) + f"\n\nQuestion: {question}"
 
@@ -74,70 +84,122 @@ class RagPipeline:
         self, cfg: dict[str, Any], llm: LLMProvider, embedder: Embedder, meter: CostMeter
     ) -> None:
         self.cfg = cfg
+        self.rc: dict[str, Any] = cfg["retrieval"]
         self.llm = llm
         self.embedder = embedder
         self.meter = meter
         self.session = session_factory()
         with self.session() as s:
-            self.entities = [tuple(r) for r in s.execute(select(EntityRow.id, EntityRow.name))]
+            self.entities = [(r[0], r[1]) for r in s.execute(select(EntityRow.id, EntityRow.name))]
 
-    def candidates(
-        self, s: Session, question: str, qvec: list[float], f: Filters | None, n: int
-    ) -> list[Retrieved]:
-        rc = self.cfg["retrieval"]
-        iv = self.cfg["index_version"]
-        dense = dense_search(
-            s, qvec, index_version=iv, k=n, filters=f, ef_search=rc.get("ef_search", 100)
-        )
-        if rc.get("mode", "dense") == "dense":
-            return dense
-        lex = fts_search(s, question, index_version=iv, k=n, filters=f)
-        return rrf([dense, lex], k=rc.get("rrf_k", 60))
+    # ------------------------------------------------------------------ retrieval
 
-    def retrieve(self, question: str, qvec: list[float]) -> tuple[list[Retrieved], dict[str, Any]]:
-        rc = self.cfg["retrieval"]
+    def _lists(
+        self, s: Session, tr: Transformed, vecs: list[list[float]], f: Filters | None, n: int
+    ) -> list[list[Retrieved]]:
+        iv, ef = self.cfg["index_version"], self.rc.get("ef_search", 100)
+        lists = [dense_search(s, v, index_version=iv, k=n, filters=f, ef_search=ef) for v in vecs]
+        mode = self.rc.get("mode", "dense")
+        if mode == "hybrid":
+            lists += [fts_search(s, t, index_version=iv, k=n, filters=f) for t in tr.lexical_texts]
+        elif mode == "hybrid_bm25":  # eval-only ablation row (ADR 0011)
+            bm = get_bm25(s, iv)
+            lists += [bm.search(s, t, k=n, filters=f) for t in tr.lexical_texts]
+        elif mode != "dense":
+            raise ValueError(f"unknown retrieval mode {mode!r}")
+        if tr.table_search:
+            tf = replace(f or Filters(), chunk_types=("table",))
+            lists.append(dense_search(s, vecs[0], index_version=iv, k=n, filters=tf, ef_search=ef))
+        return lists
+
+    def retrieve(
+        self, question: str, tr: Transformed, vecs: list[list[float]]
+    ) -> tuple[list[Retrieved], dict[str, Any]]:
+        rc = self.rc
         k = rc["k"]
+        two = rc.get("two_stage")
         parents = rc.get("return_parents", False)
-        hybrid = rc.get("mode", "dense") != "dense"
-        n = rc.get("candidates", 50) if (parents or hybrid) else k
+        many = len(vecs) > 1 or rc.get("mode", "dense") != "dense" or tr.table_search
+        n = rc.get("candidates", 50) if (parents or many or two) else k
         info: dict[str, Any] = {}
         tries: list[Filters | None] = [None]
         if rc.get("prefilter"):
             ext = extract(question, self.entities)
             tries = list(relaxations(ext))
             info["filters"] = {"entity_ids": ext.entity_ids, "years": ext.years}
+        keep = max(k, (self.cfg.get("context") or {}).get("k", k))
         with self.session() as s, s.begin():
             hits: list[Retrieved] = []
             for i, flt in enumerate(tries):
-                hits = self.candidates(s, question, qvec, flt, n)
+                lists = self._lists(s, tr, vecs, flt, n)
+                hits = lists[0] if len(lists) == 1 else rrf(lists, k=rc.get("rrf_k", 60))
                 if hits:
                     info["relaxed"] = i
                     break
-            hits = expand_parents(s, hits, k) if parents else hits[:k]
+            if two:
+                hits = doc_page_chunk(
+                    hits,
+                    docs=two.get("docs", 3),
+                    pages=two.get("pages", 10),
+                    second_weight=two.get("second_weight", 0.5),
+                )
+            hits = expand_parents(s, hits, keep) if parents else hits[:keep]
         return hits, info
+
+    # ------------------------------------------------------------------ run
 
     def run(self, question: str) -> PipelineResult:
         gc = self.cfg["generation"]
+        cc = self.cfg.get("context") or {}
         t0 = time.perf_counter()
-        [qvec], eu = self.embedder.embed([question])
-        self.meter.add("embed_query", eu)
+        kind = self.rc.get("query_transform", "none")
+        model = self.rc.get("transform_model", gc["model"])
+        tr = transform(question, kind, self.llm, model, self.meter)
         t1 = time.perf_counter()
-        chunks, info = self.retrieve(question, qvec)
+        vecs, eu = self.embedder.embed(tr.dense_texts)
+        self.meter.add("embed_query", eu)
         t2 = time.perf_counter()
+        ranked, info = self.retrieve(question, tr, vecs)
+        info["transform"] = tr.detail
+        t3 = time.perf_counter()
+        headers = gc.get("context_headers", False)
+        if cc.get("assembly"):
+            ctx = assemble(
+                question,
+                ranked,
+                budget_tokens=cc.get("budget_tokens", 6000),
+                order=cc.get("order", "edges"),
+                headers=headers,
+            )
+            system, user = CITE_SYSTEM, ctx.prompt
+            info["context"] = {
+                "used": len(ctx.used),
+                "dupes": ctx.dropped_dupes,
+                "over_budget": ctx.dropped_budget,
+                "tokens": ctx.tokens,
+            }
+        else:
+            prompt_chunks = ranked[: self.rc["k"]]
+            system, user = SYSTEM, build_prompt(question, prompt_chunks, headers=headers)
         resp = self.llm.complete(
             model=gc["model"],
-            system=SYSTEM,
-            user=build_prompt(question, chunks, headers=gc.get("context_headers", False)),
+            system=system,
+            user=user,
             max_tokens=gc.get("max_tokens", 4096),
             effort=gc.get("effort"),
         )
         self.meter.add("generate", resp.usage)
-        t3 = time.perf_counter()
+        t4 = time.perf_counter()
         return PipelineResult(
             answer=resp.text,
-            retrieved=chunks,
-            latency_s=t3 - t0,
-            stage_latency_s={"embed": t1 - t0, "retrieve": t2 - t1, "generate": t3 - t2},
+            retrieved=ranked,  # ranked order; metrics cut at k themselves
+            latency_s=t4 - t0,
+            stage_latency_s={
+                "transform": t1 - t0,
+                "embed": t2 - t1,
+                "retrieve": t3 - t2,
+                "generate": t4 - t3,
+            },
             refused=resp.refused,
             info=info,
         )
