@@ -9,6 +9,7 @@ requires-python = ">=3.12"
 dependencies = [
     "alembic>=1.20.1",
     "anthropic>=2.18.0",
+    "docling>=2.157.0",
     "httpx>=0.29.0",
     "openai>=3.66.0",
     "pgvector>=0.5.1",
@@ -19,6 +20,8 @@ dependencies = [
     "pyyaml>=6.0.4",
     "sqlalchemy>=2.1.10",
     "tiktoken>=0.14.0",
+    "torch>=2.15.0",
+    "torchvision>=0.29.2",
 ]
 
 [build-system]
@@ -54,3 +57,13 @@ markers = [
   "db: needs the local Postgres (docker compose up -d db)",
   "network: downloads data",
 ]
+
+# ADR 0019: CPU-only PyTorch, never CUDA builds.
+[[tool.uv.index]]
+name = "pytorch-cpu"
+url = "https://download.pytorch.org/whl/cpu"
+explicit = true
+
+[tool.uv.sources]
+torch = { index = "pytorch-cpu" }
+torchvision = { index = "pytorch-cpu" }

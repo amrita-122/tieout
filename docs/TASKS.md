@@ -50,7 +50,7 @@ Ingestion:
   - [x] entities, documents, pages, chunks (created in stage 1)
   - [x] index_versions (stage 1), concept_aliases
   - [x] `chunks.bbox`, `chunks.parent_id`, `pages.render_path` (ADR 0015)
-- [ ] Fetch with raw_hash and skip-on-same-hash.
+- [x] Fetch with raw_hash and skip-on-same-hash (`ingest/fetch.py`: allowlisted hosts, per-host rate limit, raw files never overwritten).
 - [ ] Docling parse with page numbers (ADR 0014). Cache parsed output by raw_hash (ADR 0016).
 - [ ] Store Docling bounding boxes for evidence highlights.
 - [ ] Clean:
