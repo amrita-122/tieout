@@ -138,7 +138,7 @@ def test_fts(session: Session, corpus: dict[str, int]) -> None:
     assert (
         fts_search(
             session,
-            "liquidity",
+            "child",
             index_version=IV,
             filters=Filters(entity_ids=(corpus["TESTCO-B"],)),
         )
