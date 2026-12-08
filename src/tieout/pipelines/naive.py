@@ -26,6 +26,7 @@ class PipelineResult:
     latency_s: float
     stage_latency_s: dict[str, float] = field(default_factory=dict)
     refused: bool = False
+    info: dict[str, Any] = field(default_factory=dict)  # e.g. filters applied, relaxations
 
 
 def build_prompt(question: str, chunks: list[Retrieved]) -> str:

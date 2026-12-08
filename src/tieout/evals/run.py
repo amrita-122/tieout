@@ -27,12 +27,31 @@ from tieout.evals.financebench import Question, load_questions
 from tieout.evals.judge import judge
 from tieout.evals.split import file_sha256, load_split
 from tieout.index import naive as naive_index
+from tieout.index import structured as structured_index
 from tieout.index.embeddings import Embedder
 from tieout.llm.anthropic_provider import AnthropicProvider
 from tieout.llm.base import CostMeter
 from tieout.pipelines.naive import NaivePipeline
+from tieout.pipelines.rag import RagPipeline
 
 KS = (1, 3, 5)
+PIPELINES: dict[str, Any] = {"naive": NaivePipeline, "rag": RagPipeline}
+
+
+def build_index(cfg: dict[str, Any], meter: CostMeter) -> dict[str, int]:
+    """Build (or reuse) the config's index version. Paid: embeds any missing chunks."""
+    ic = dict(cfg["index"])
+    builder = ic.pop("builder", "naive")
+    if builder == "naive":
+        return naive_index.build(cfg["index_version"], ic["size"], ic["overlap"], meter=meter)
+    if builder == "structured":
+        ic.pop("parser", None)
+        return structured_index.build(
+            cfg["index_version"], structured_index.ChunkingConfig(**ic), meter=meter
+        )
+    raise SystemExit(f"unknown index builder {builder!r}")
+
+
 RUNS_LOG = EVALS_DIR / "runs.jsonl"
 
 
@@ -101,11 +120,9 @@ def run(config_path: Path, split: str, limit: int | None, workers: int) -> dict[
     cfg = yaml.safe_load(config_path.read_text())
     settings = get_settings()
     meter = CostMeter()
-    if cfg["pipeline"] != "naive":
+    if cfg["pipeline"] not in PIPELINES:
         raise SystemExit(f"unknown pipeline {cfg['pipeline']!r}")
-
-    ic = cfg["index"]
-    build_stats = naive_index.build(cfg["index_version"], ic["size"], ic["overlap"], meter=meter)
+    build_stats = build_index(cfg, meter)
 
     ids = set(load_split()[split])
     qs = [q for q in load_questions() if q.id in ids]
@@ -114,7 +131,7 @@ def run(config_path: Path, split: str, limit: int | None, workers: int) -> dict[
         qs = qs[:limit]
 
     llm = AnthropicProvider()
-    pipe = NaivePipeline(cfg, llm, Embedder(), meter)
+    pipe = PIPELINES[cfg["pipeline"]](cfg, llm, Embedder(), meter)
     jc = cfg["judge"]
 
     def one(q: Question) -> dict[str, Any]:
@@ -138,6 +155,7 @@ def run(config_path: Path, split: str, limit: int | None, workers: int) -> dict[
             "verdict_reason": verdict.reason if verdict else None,
             "latency_s": res.latency_s,
             "stage_latency_s": res.stage_latency_s,
+            "info": res.info,
         }
 
     with ThreadPoolExecutor(max_workers=workers) as pool:
