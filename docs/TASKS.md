@@ -4,14 +4,10 @@ Live build plan. Stage order follows [ADR 0008](decisions/0008-stage-order-repor
 
 Each task is ticked only when its check passes. Anything that hits the decision gate in CLAUDE.md goes to OPEN_QUESTIONS first.
 
-**Current stage:** 1 (eval harness + naive baseline), in progress. Blocked on API access; see the Blockers line.
+**Current stage:** 2 (ingestion + retrieval engine), not started.
 
 ## Stage 1 — Eval harness + naive baseline
-Status: in progress. Code complete; live runs blocked.
-
-**Blockers (2026-12-07):**
-- The Anthropic org has no credit balance (API returns 400 "credit balance is too low").
-- `OPENAI_API_KEY` is not set in `.env`.
+Status: **done** (2026-12-07). Row 1 is in `evals/ABLATION.md`.
 
 - [x] Repo setup:
   - [x] `uv init` with Python 3.12 pinned
@@ -26,24 +22,23 @@ Status: in progress. Code complete; live runs blocked.
   - [x] write the split file
   - [x] record its SHA-256 in `evals/LOCKED_TEST.md`
   - [x] add a test that fails if the split changes
-- [ ] Metrics code (definitions in `evals/METRICS.md`):
+- [x] Metrics code (definitions in `evals/METRICS.md`):
   - [x] doc/page recall@k, precision@k, MRR, nDCG@k (unit-tested)
   - [x] numeric match with tolerance rules (unit-tested)
-  - [ ] LLM-judge correctness (Sonnet 5.5). Code written; the live check is blocked on credits.
-  - [ ] cost and latency capture. Code written; the live check is blocked.
-- [ ] `eval_runs` results table:
+  - [x] LLM-judge correctness (Sonnet 5.5).
+  - [x] cost and latency capture.
+- [x] `eval_runs` results table:
   - [x] migration applied
-  - [ ] writer (DB + `evals/runs.jsonl`) verified on a real run
-- [ ] LLM provider interface + Anthropic implementation, with cost accounting. Code written; the live smoke test is blocked on credits.
-- [ ] Naive pipeline:
-  - [ ] PyMuPDF text
-  - [ ] fixed 512-token chunks, cut within each page
-  - [ ] text-embedding-3-small
-  - [ ] pgvector dense top-5 (DB test passes)
-  - [ ] simple prompt (Haiku 5.5)
+  - [x] writer (DB + `evals/runs.jsonl`) verified on a real run
+- [x] LLM provider interface + Anthropic implementation, with cost accounting.
+- [x] Naive pipeline:
+  - [x] PyMuPDF text
+  - [x] fixed 512-token chunks, cut within each page
+  - [x] text-embedding-3-small
+  - [x] pgvector dense top-5 (DB test passes)
+  - [x] simple prompt (Haiku 5.5)
 
-  All of these are coded; the index build needs `OPENAI_API_KEY`.
-- [ ] Single command runs the eval end to end: `uv run python -m tieout.evals.run --config configs/naive.yaml --split dev`.
+- [x] Single command runs the eval end to end: `uv run python -m tieout.evals.run --config configs/naive.yaml --split dev`.
 
 **Done when:** row 1 of the ablation table is filled from a single command (dev first, then one test run).
 
@@ -264,6 +259,20 @@ Status: not started
 
 ## Session log
 <!-- newest first: YYYY-MM-DD — what was done — result/metric -->
+- 2026-12-07 — **Stage 1 done.** Live runs completed:
+  - Smoke-tested all providers: Haiku, Sonnet structured output, OpenAI embeddings.
+  - **Fixes:**
+    - `AnthropicProvider` now reads the key from `.env`.
+    - NUL bytes are stripped from PyMuPDF text, because Postgres rejects them.
+  - **Naive dev (run 2):**
+    - Page R@5 0.327 [0.23, 0.43]; Doc R@5 0.880
+    - Correct 0.360; Abstained 0.560
+    - Numeric match 0.231 (n=26)
+  - **Naive test (run 3):**
+    - Page R@5 0.300 [0.21, 0.40]; Doc R@5 0.867
+    - Correct 0.400; Numeric match 0.459 (n=37)
+  - **Cost and speed:** $0.0006/query; judge about $0.21 per 75 questions; index build about $0.19; p95 latency about 5 s.
+  - **Implementation choice:** the ablation table lives in `evals/ABLATION.md`, because BRIEF.md is frozen.
 - 2026-12-07 — Stage 1 build:
   - **Decisions:** MVP line confirmed (end of stage 4); stage-1 dependencies approved (ADR 0012); split 75/75 (ADR 0013).
   - **FinanceBench:** 150/150 questions usable; 84 PDFs, 12,013 pages; evidence pages are 0-based (mean overlap 0.985 vs about 0.3 for ±1).
