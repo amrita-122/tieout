@@ -1,0 +1,83 @@
+"""Anthropic implementation of LLMProvider (ADR 0007)."""
+
+from __future__ import annotations
+
+import time
+from typing import Any
+
+import anthropic
+
+from tieout.llm.base import LLMResponse, T, Usage
+from tieout.llm.pricing import cost_usd
+
+
+class AnthropicProvider:
+    def __init__(self, client: anthropic.Anthropic | None = None) -> None:
+        # Zero-arg client resolves ANTHROPIC_API_KEY or an `ant auth login` profile.
+        self.client = client or anthropic.Anthropic(max_retries=4)
+
+    @staticmethod
+    def _usage(model: str, resp: Any, latency: float) -> Usage:
+        u = resp.usage
+        inp = u.input_tokens or 0
+        out = u.output_tokens or 0
+        cr = getattr(u, "cache_read_input_tokens", 0) or 0
+        cw = getattr(u, "cache_creation_input_tokens", 0) or 0
+        return Usage(
+            model=model,
+            input_tokens=inp,
+            output_tokens=out,
+            cache_read_tokens=cr,
+            cache_write_tokens=cw,
+            cost_usd=cost_usd(model, inp, out, cr, cw),
+            latency_s=latency,
+        )
+
+    @staticmethod
+    def _text(resp: Any) -> str:
+        return "".join(b.text for b in resp.content if b.type == "text")
+
+    def _kwargs(
+        self, model: str, system: str, user: str, max_tokens: int, effort: str | None
+    ) -> dict[str, Any]:
+        kw: dict[str, Any] = {
+            "model": model,
+            "max_tokens": max_tokens,
+            "system": system,
+            "messages": [{"role": "user", "content": user}],
+        }
+        if effort:
+            kw["output_config"] = {"effort": effort}
+        return kw
+
+    def complete(
+        self,
+        *,
+        model: str,
+        system: str,
+        user: str,
+        max_tokens: int = 4096,
+        effort: str | None = None,
+    ) -> LLMResponse:
+        t0 = time.perf_counter()
+        resp = self.client.messages.create(**self._kwargs(model, system, user, max_tokens, effort))
+        usage = self._usage(model, resp, time.perf_counter() - t0)
+        return LLMResponse(text=self._text(resp), usage=usage, stop_reason=resp.stop_reason)
+
+    def parse(
+        self,
+        *,
+        model: str,
+        system: str,
+        user: str,
+        schema: type[T],
+        max_tokens: int = 4096,
+        effort: str | None = None,
+    ) -> tuple[T | None, LLMResponse]:
+        t0 = time.perf_counter()
+        resp = self.client.messages.parse(
+            output_format=schema, **self._kwargs(model, system, user, max_tokens, effort)
+        )
+        usage = self._usage(model, resp, time.perf_counter() - t0)
+        parsed = resp.parsed_output if resp.stop_reason != "refusal" else None
+        return parsed, LLMResponse(text=self._text(resp), usage=usage, stop_reason=resp.stop_reason)

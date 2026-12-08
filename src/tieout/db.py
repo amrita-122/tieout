@@ -1,0 +1,137 @@
+"""Database models and session helpers.
+
+Tables follow the data model in docs/BRIEF.md (Data model section). Stage 1
+creates only what the eval harness and naive baseline need: entities,
+documents, pages, chunks, index_versions, eval_runs.
+"""
+
+from __future__ import annotations
+
+from datetime import date, datetime
+from functools import lru_cache
+from typing import Any
+
+from pgvector.sqlalchemy import Vector
+from sqlalchemy import (
+    BigInteger,
+    Boolean,
+    Computed,
+    Date,
+    DateTime,
+    ForeignKey,
+    Index,
+    Integer,
+    Numeric,
+    String,
+    Text,
+    UniqueConstraint,
+    create_engine,
+    func,
+)
+from sqlalchemy.dialects.postgresql import JSONB, TSVECTOR
+from sqlalchemy.engine import Engine
+from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, sessionmaker
+
+from tieout.config import get_settings
+
+EMBED_DIM = 1536  # text-embedding-3-small
+
+
+class Base(DeclarativeBase):
+    pass
+
+
+class EntityRow(Base):
+    __tablename__ = "entities"
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    name: Mapped[str] = mapped_column(String, unique=True)
+    entity_type: Mapped[str] = mapped_column(String)  # company | municipality
+    cik: Mapped[str | None] = mapped_column(String)
+    ticker: Mapped[str | None] = mapped_column(String)
+    on_watchlist: Mapped[bool] = mapped_column(Boolean, default=False)
+
+
+class DocumentRow(Base):
+    __tablename__ = "documents"
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    entity_id: Mapped[int] = mapped_column(ForeignKey("entities.id"))
+    title: Mapped[str] = mapped_column(String)
+    doc_type: Mapped[str] = mapped_column(String)
+    fiscal_period: Mapped[str | None] = mapped_column(String)
+    period_end: Mapped[date | None] = mapped_column(Date)
+    filed_date: Mapped[date | None] = mapped_column(Date)
+    accession_no: Mapped[str | None] = mapped_column(String)
+    source_url: Mapped[str | None] = mapped_column(Text)
+    raw_hash: Mapped[str] = mapped_column(String(64), unique=True)
+    acl_scope: Mapped[str] = mapped_column(String, default="public")
+    status: Mapped[str] = mapped_column(String, default="active")
+    supersedes_doc_id: Mapped[int | None] = mapped_column(ForeignKey("documents.id"))
+    retrieved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class PageRow(Base):
+    __tablename__ = "pages"
+    __table_args__ = (UniqueConstraint("document_id", "page_no"),)
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    document_id: Mapped[int] = mapped_column(ForeignKey("documents.id", ondelete="CASCADE"))
+    page_no: Mapped[int] = mapped_column(Integer)  # 0-based, matches FinanceBench
+    page_hash: Mapped[str] = mapped_column(String(64))
+    text_clean: Mapped[str] = mapped_column(Text)
+
+
+class IndexVersionRow(Base):
+    __tablename__ = "index_versions"
+    id: Mapped[str] = mapped_column(String, primary_key=True)  # e.g. "naive-v1"
+    embedding_model: Mapped[str] = mapped_column(String)
+    chunking_config: Mapped[dict[str, Any]] = mapped_column(JSONB)
+    active: Mapped[bool] = mapped_column(Boolean, default=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class ChunkRow(Base):
+    __tablename__ = "chunks"
+    __table_args__ = (
+        Index(
+            "ix_chunks_embedding_hnsw",
+            "embedding",
+            postgresql_using="hnsw",
+            postgresql_ops={"embedding": "vector_cosine_ops"},
+        ),
+        Index("ix_chunks_tsv", "tsv", postgresql_using="gin"),
+        Index("ix_chunks_index_version", "index_version"),
+    )
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    document_id: Mapped[int] = mapped_column(ForeignKey("documents.id", ondelete="CASCADE"))
+    page_id: Mapped[int] = mapped_column(ForeignKey("pages.id", ondelete="CASCADE"))
+    section_path: Mapped[str | None] = mapped_column(Text)
+    chunk_type: Mapped[str] = mapped_column(String, default="text")  # text | table
+    content: Mapped[str] = mapped_column(Text)
+    context_header: Mapped[str | None] = mapped_column(Text)
+    content_hash: Mapped[str] = mapped_column(String(64))
+    acl_scope: Mapped[str] = mapped_column(String, default="public")
+    index_version: Mapped[str] = mapped_column(ForeignKey("index_versions.id"))
+    embedding: Mapped[list[float] | None] = mapped_column(Vector(EMBED_DIM))
+    tsv: Mapped[Any] = mapped_column(
+        TSVECTOR, Computed("to_tsvector('english', content)", persisted=True)
+    )
+
+
+class EvalRunRow(Base):
+    __tablename__ = "eval_runs"
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    git_sha: Mapped[str] = mapped_column(String)
+    config: Mapped[dict[str, Any]] = mapped_column(JSONB)
+    eval_set: Mapped[str] = mapped_column(String)
+    split: Mapped[str] = mapped_column(String)
+    metrics: Mapped[dict[str, Any]] = mapped_column(JSONB)
+    cost_usd: Mapped[float] = mapped_column(Numeric(12, 6))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+@lru_cache
+def get_engine() -> Engine:
+    return create_engine(get_settings().database_url, pool_pre_ping=True)
+
+
+def session_factory() -> sessionmaker[Any]:
+    return sessionmaker(get_engine(), expire_on_commit=False)

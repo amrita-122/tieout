@@ -1,0 +1,235 @@
+"""Run an eval: `uv run python -m tieout.evals.run --config configs/naive.yaml --split dev`.
+
+Builds the index if needed, answers every question in the split, scores
+retrieval / numeric match / judge correctness / cost / latency, logs the run to
+the eval_runs table and to evals/runs.jsonl (committed), and writes per-question
+results to data/derived/eval_runs/ (gitignored).
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import subprocess
+import sys
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import asdict
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any
+
+import yaml
+
+from tieout.config import DERIVED_DIR, EVALS_DIR, REPO_ROOT, get_settings
+from tieout.db import EvalRunRow, session_factory
+from tieout.evals import metrics as M
+from tieout.evals.financebench import Question, load_questions
+from tieout.evals.judge import judge
+from tieout.evals.split import file_sha256, load_split
+from tieout.index import naive as naive_index
+from tieout.index.embeddings import Embedder
+from tieout.llm.anthropic_provider import AnthropicProvider
+from tieout.llm.base import CostMeter
+from tieout.pipelines.naive import NaivePipeline
+
+KS = (1, 3, 5)
+RUNS_LOG = EVALS_DIR / "runs.jsonl"
+
+
+def git_sha() -> str:
+    try:
+        sha = subprocess.check_output(
+            ["git", "rev-parse", "--short", "HEAD"], cwd=REPO_ROOT, text=True
+        ).strip()
+        dirty = subprocess.check_output(
+            ["git", "status", "--porcelain", "--", "src", "configs"], cwd=REPO_ROOT, text=True
+        )
+        return sha + ("-dirty" if dirty.strip() else "")
+    except (OSError, subprocess.CalledProcessError):
+        return "unknown"
+
+
+def score_question(q: Question, answer: str, pages: list[M.Page]) -> dict[str, Any]:
+    gold = {(e.doc_name, e.page) for e in q.evidence}
+    r: dict[str, Any] = {}
+    for k in KS:
+        r[f"doc_recall@{k}"] = M.doc_recall_at_k(pages, gold, k)
+        r[f"page_recall@{k}"] = M.page_recall_at_k(pages, gold, k)
+        r[f"precision@{k}"] = M.precision_at_k(pages, gold, k)
+        r[f"ndcg@{k}"] = M.ndcg_at_k(pages, gold, k)
+    r["mrr"] = M.mrr(pages, gold)
+    r["numeric_applicable"] = M.numeric_applicable(q.answer)
+    r["numeric_match"] = M.numeric_match(answer, q.answer) if r["numeric_applicable"] else None
+    return r
+
+
+def aggregate(rows: list[dict[str, Any]], meter: CostMeter) -> dict[str, Any]:
+    n = len(rows)
+    out: dict[str, Any] = {"n": n}
+    keys = [k for k in rows[0]["scores"] if k not in ("numeric_applicable", "numeric_match")]
+    for k in keys:
+        vals = [r["scores"][k] for r in rows]
+        out[k] = sum(vals) / n
+    pr5 = [r["scores"]["page_recall@5"] for r in rows]
+    out["page_recall@5_ci95"] = M.bootstrap_ci(pr5)
+
+    num = [r["scores"]["numeric_match"] for r in rows if r["scores"]["numeric_applicable"]]
+    out["numeric_n"] = len(num)
+    out["numeric_match"] = sum(num) / len(num) if num else None
+    out["numeric_match_ci95"] = M.bootstrap_ci([float(x) for x in num]) if num else None
+
+    verdicts = [r["verdict"] for r in rows]
+    judged = [v for v in verdicts if v is not None]
+    out["judge_failures"] = n - len(judged)
+    out["correct"] = sum(v == "correct" for v in verdicts) / n
+    out["correct_ci95"] = M.bootstrap_ci([float(v == "correct") for v in verdicts])
+    out["abstained"] = sum(v == "abstained" for v in verdicts) / n
+
+    lat = [r["latency_s"] for r in rows]
+    out["latency_p50_s"] = M.percentile(lat, 50)
+    out["latency_p95_s"] = M.percentile(lat, 95)
+    per_q_stages = ("embed_query", "generate")
+    out["usd_per_query"] = sum(meter.total_usd(s) for s in per_q_stages) / n
+    out["usd_judge_total"] = meter.total_usd("judge")
+    out["usd_index_build"] = meter.total_usd("embed_index")
+    out["usd_total"] = meter.total_usd()
+    out["cost_by_stage"] = meter.summary()
+    return out
+
+
+def run(config_path: Path, split: str, limit: int | None, workers: int) -> dict[str, Any]:
+    cfg = yaml.safe_load(config_path.read_text())
+    settings = get_settings()
+    meter = CostMeter()
+    if cfg["pipeline"] != "naive":
+        raise SystemExit(f"unknown pipeline {cfg['pipeline']!r}")
+
+    ic = cfg["index"]
+    build_stats = naive_index.build(cfg["index_version"], ic["size"], ic["overlap"], meter=meter)
+
+    ids = set(load_split()[split])
+    qs = [q for q in load_questions() if q.id in ids]
+    qs.sort(key=lambda q: q.id)
+    if limit:
+        qs = qs[:limit]
+
+    llm = AnthropicProvider()
+    pipe = NaivePipeline(cfg, llm, Embedder(), meter)
+    jc = cfg["judge"]
+
+    def one(q: Question) -> dict[str, Any]:
+        res = pipe.run(q.question)
+        pages = [(c.doc_name, c.page_no) for c in res.retrieved]
+        verdict, ju = judge(
+            llm, jc["model"], q.question, q.answer, q.justification, res.answer, jc.get("effort")
+        )
+        meter.add("judge", ju)
+        return {
+            "id": q.id,
+            "question_type": q.question_type,
+            "question": q.question,
+            "gold": q.answer,
+            "answer": res.answer,
+            "refused": res.refused,
+            "retrieved": [asdict(c) | {"content": c.content[:300]} for c in res.retrieved],
+            "gold_pages": [[e.doc_name, e.page] for e in q.evidence],
+            "scores": score_question(q, res.answer, pages),
+            "verdict": verdict.verdict if verdict else None,
+            "verdict_reason": verdict.reason if verdict else None,
+            "latency_s": res.latency_s,
+            "stage_latency_s": res.stage_latency_s,
+        }
+
+    with ThreadPoolExecutor(max_workers=workers) as pool:
+        rows = list(pool.map(one, qs))
+
+    agg = aggregate(rows, meter)
+    by_type = {}
+    for t in sorted({r["question_type"] for r in rows}):
+        sub = [r for r in rows if r["question_type"] == t]
+        by_type[t] = {
+            "n": len(sub),
+            "page_recall@5": sum(r["scores"]["page_recall@5"] for r in sub) / len(sub),
+            "correct": sum(r["verdict"] == "correct" for r in sub) / len(sub),
+        }
+    agg["by_question_type"] = by_type
+
+    sha = git_sha()
+    record = {
+        "created_at": datetime.now(UTC).isoformat(),
+        "git_sha": sha,
+        "name": cfg["name"],
+        "eval_set": "financebench",
+        "split": split,
+        "split_sha256": file_sha256(),
+        "limit": limit,
+        "config": cfg,
+        "models": {
+            "generation": cfg["generation"]["model"],
+            "judge": jc["model"],
+            "embedding": settings.embedding_model,
+        },
+        "index_build": build_stats,
+        "metrics": agg,
+    }
+    with session_factory()() as s:
+        row = EvalRunRow(
+            git_sha=sha,
+            config=cfg,
+            eval_set="financebench",
+            split=split,
+            metrics=agg | {"limit": limit},
+            cost_usd=agg["usd_total"],
+        )
+        s.add(row)
+        s.commit()
+        record["run_id"] = row.id
+
+    out_dir = DERIVED_DIR / "eval_runs"
+    out_dir.mkdir(parents=True, exist_ok=True)
+    detail = out_dir / f"run_{record['run_id']}_{cfg['name']}_{split}.jsonl"
+    detail.write_text("".join(json.dumps(r) + "\n" for r in rows))
+    record["detail_file"] = str(detail.relative_to(REPO_ROOT))
+    with RUNS_LOG.open("a") as f:
+        f.write(json.dumps(record) + "\n")
+    return record
+
+
+def main(argv: list[str] | None = None) -> None:
+    p = argparse.ArgumentParser()
+    p.add_argument("--config", type=Path, required=True)
+    p.add_argument("--split", choices=["dev", "test"], required=True)
+    p.add_argument("--limit", type=int, default=None, help="first N questions (smoke tests)")
+    p.add_argument("--workers", type=int, default=6)
+    a = p.parse_args(argv)
+    if a.split == "test" and a.limit:
+        sys.exit("test runs are full runs only")
+    rec = run(a.config, a.split, a.limit, a.workers)
+    m = rec["metrics"]
+    show = [
+        "n",
+        "doc_recall@5",
+        "page_recall@5",
+        "page_recall@5_ci95",
+        "mrr",
+        "ndcg@5",
+        "numeric_n",
+        "numeric_match",
+        "correct",
+        "correct_ci95",
+        "abstained",
+        "usd_per_query",
+        "usd_total",
+        "latency_p50_s",
+        "latency_p95_s",
+        "judge_failures",
+    ]
+    print(
+        json.dumps(
+            {"run_id": rec["run_id"], "git_sha": rec["git_sha"]} | {k: m[k] for k in show}, indent=2
+        )
+    )
+
+
+if __name__ == "__main__":
+    main()

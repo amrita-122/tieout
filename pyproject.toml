@@ -39,11 +39,13 @@ target-version = "py312"
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "B", "UP", "SIM"]
+ignore = ["E501"]  # ruff format owns line length
 
 [tool.mypy]
 python_version = "3.12"
 strict = true
 ignore_missing_imports = true
+untyped_calls_exclude = ["pymupdf"]
 files = ["src", "tests"]
 
 [tool.pytest.ini_options]

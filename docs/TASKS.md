@@ -4,38 +4,46 @@ Live build plan. Stage order follows [ADR 0008](decisions/0008-stage-order-repor
 
 Each task is ticked only when its check passes. Anything that hits the decision gate in CLAUDE.md goes to OPEN_QUESTIONS first.
 
-**Current stage:** 0 → 1 (docs scaffolded; stage 1 not started)
+**Current stage:** 1 (eval harness + naive baseline), in progress. Blocked on API access; see the Blockers line.
 
 ## Stage 1 — Eval harness + naive baseline
-Status: not started
+Status: in progress. Code complete; live runs blocked.
 
-- [ ] Repo setup:
-  - [ ] `uv init` with Python 3.12 pinned
-  - [ ] ruff + mypy + pytest
-  - [ ] `docker-compose.yml` with Postgres + pgvector
-  - [ ] Alembic
-  - [ ] `.env.example`
-- [ ] Get the user's approval for the initial dependency list (decision gate).
-- [ ] Download FinanceBench open-source (questions + PDFs) to `data/raw/financebench/`, recording source and date.
-- [ ] Usable-count check: verify each question's doc exists and opens. Write the real usable count and the list of broken items to `evals/financebench/README.md`.
-- [ ] Stratified dev/test split by question type:
-  - [ ] write the split file
-  - [ ] record its SHA-256 in `evals/LOCKED_TEST.md`
-  - [ ] add a test that fails if the split changes
-- [ ] Metrics code:
-  - [ ] doc/page recall@k, precision@k, MRR, nDCG@k
-  - [ ] numeric match with tolerance rules
-  - [ ] LLM-judge correctness (Sonnet 5.5)
-  - [ ] cost and latency capture
-- [ ] `eval_runs` results table (Alembic migration) and a writer that logs config, git SHA, metrics and cost.
-- [ ] LLM provider interface + Anthropic implementation, with token/cost accounting.
+**Blockers (2026-12-07):**
+- The Anthropic org has no credit balance (API returns 400 "credit balance is too low").
+- `OPENAI_API_KEY` is not set in `.env`.
+
+- [x] Repo setup:
+  - [x] `uv init` with Python 3.12 pinned
+  - [x] ruff + mypy + pytest
+  - [x] `docker-compose.yml` with Postgres 17 + pgvector 0.8.7
+  - [x] Alembic (migration `stage 1 core tables`)
+  - [x] `.env.example`
+- [x] Get the user's approval for the initial dependency list (ADR 0012).
+- [x] Download FinanceBench (questions + 84 PDFs) to `data/raw/financebench/`, with a manifest recording URL, date and SHA-256.
+- [x] Usable-count check: 150/150 usable, and evidence pages are 0-based (`evals/financebench/README.md`).
+- [x] Stratified dev/test split by question type, 75/75 (ADR 0013):
+  - [x] write the split file
+  - [x] record its SHA-256 in `evals/LOCKED_TEST.md`
+  - [x] add a test that fails if the split changes
+- [ ] Metrics code (definitions in `evals/METRICS.md`):
+  - [x] doc/page recall@k, precision@k, MRR, nDCG@k (unit-tested)
+  - [x] numeric match with tolerance rules (unit-tested)
+  - [ ] LLM-judge correctness (Sonnet 5.5). Code written; the live check is blocked on credits.
+  - [ ] cost and latency capture. Code written; the live check is blocked.
+- [ ] `eval_runs` results table:
+  - [x] migration applied
+  - [ ] writer (DB + `evals/runs.jsonl`) verified on a real run
+- [ ] LLM provider interface + Anthropic implementation, with cost accounting. Code written; the live smoke test is blocked on credits.
 - [ ] Naive pipeline:
   - [ ] PyMuPDF text
-  - [ ] fixed 512-token chunks
+  - [ ] fixed 512-token chunks, cut within each page
   - [ ] text-embedding-3-small
-  - [ ] pgvector dense top-5
+  - [ ] pgvector dense top-5 (DB test passes)
   - [ ] simple prompt (Haiku 5.5)
-- [ ] Single command runs the eval end to end.
+
+  All of these are coded; the index build needs `OPENAI_API_KEY`.
+- [ ] Single command runs the eval end to end: `uv run python -m tieout.evals.run --config configs/naive.yaml --split dev`.
 
 **Done when:** row 1 of the ablation table is filled from a single command (dev first, then one test run).
 
@@ -256,6 +264,14 @@ Status: not started
 
 ## Session log
 <!-- newest first: YYYY-MM-DD — what was done — result/metric -->
+- 2026-12-07 — Stage 1 build:
+  - **Decisions:** MVP line confirmed (end of stage 4); stage-1 dependencies approved (ADR 0012); split 75/75 (ADR 0013).
+  - **FinanceBench:** 150/150 questions usable; 84 PDFs, 12,013 pages; evidence pages are 0-based (mean overlap 0.985 vs about 0.3 for ±1).
+  - **Code:** metrics, judge, provider, naive index/retrieval/pipeline and runner written. 21 tests pass; ruff and mypy are clean.
+  - **Implementation choices:**
+    - naive chunks are cut within each page, so each chunk has one page_id as in the brief's schema;
+    - code lives in `src/tieout/{evals,pipelines}`, while eval data and docs live in `evals/`.
+  - **Blocked:** live runs, by the Anthropic credit balance and the missing OpenAI key.
 - 2026-12-07:
   - Read the brief (rev 52).
   - Scaffolded CLAUDE.md, BRIEF.md, TASKS.md, OPEN_QUESTIONS.md and ADRs 0000–0011.

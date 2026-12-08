@@ -93,14 +93,17 @@ Stack per BRIEF.md and ADRs:
 Local machine notes: Docker is installed. Node and psql are not installed yet; node is needed by stage 4 (see OPEN_QUESTIONS).
 
 ### Commands
-Fill these in as stage 1 creates them:
 ```
-uv sync                      # install deps
-docker compose up -d db      # local Postgres + pgvector
-uv run alembic upgrade head  # migrations
-uv run pytest                # unit tests
-uv run python -m evals.run --set financebench --split dev --config configs/naive.yaml
+uv sync                                   # install deps
+docker compose up -d db                   # Postgres 17 + pgvector 0.8.7
+uv run alembic upgrade head               # migrations
+uv run pytest -q -p no:warnings           # tests (DB tests skip if Postgres is down)
+uv run ruff format src tests && uv run ruff check src tests && uv run mypy
+uv run python -m tieout.evals.financebench   # download FinanceBench (idempotent)
+uv run python -m tieout.evals.usable         # usability check
+uv run python -m tieout.evals.run --config configs/naive.yaml --split dev [--limit 5]
 ```
+Anthropic auth comes from `ant auth login` or ANTHROPIC_API_KEY. OpenAI and SEC values are in `.env`.
 
 ## Repo layout (target)
 
@@ -113,10 +116,12 @@ src/tieout/
   verify/      # claim splitter, numeric checker, entailment judge, abstention
   changes/     # numeric diffs, restatements, risk-factor matching
   agents/      # investigator + chat LangGraph graphs
+  pipelines/   # end-to-end answer pipelines (one per ablation config family)
+  evals/       # eval harness code (data, splits and docs live in top-level evals/)
   llm/         # provider interface (Anthropic impl)
   api/         # FastAPI app
   mcp/         # MCP server
-evals/         # harness, sets, metrics, results
+evals/         # eval data: splits, LOCKED_TEST.md, METRICS.md, runs.jsonl
 configs/       # pipeline configs (one per ablation row)
 web/           # React frontend
 infra/         # IaC (stage 8)
