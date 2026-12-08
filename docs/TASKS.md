@@ -259,6 +259,13 @@ Status: not started
 
 ## Session log
 <!-- newest first: YYYY-MM-DD — what was done — result/metric -->
+- 2026-12-08 — Stage 2 ingestion + retrieval code (no paid runs yet):
+  - **Decisions:** quarantine JSONL (ADR 0017); `chunks.meta` (ADR 0018); reranker/bm25s deps with conditions (ADR 0019); spend approved per run (ADR 0020); FTS indexes context header (ADR 0021).
+  - **Ingestion:** fetch (allowlist, rate limit, skip-on-same-hash); Docling parse cache (OCR off, ~0.7 s/page on 8 CPU threads, batch running); clean/dedupe/section paths/tables/metadata/injection scan → pages in DB + units in `data/derived/units/`. Re-run is a no-op on the 16 docs ingested so far; table spot check 20/20 on the partial set (full check pending the batch).
+  - **Retrieval code:** structure chunker + context headers, parent–child, SQL pre-filters (iterative scan), FTS, RRF, BM25 (eval-only), query transforms, two-stage, context assembly; all config toggles in `pipelines/rag.py`. 88 tests pass.
+  - **Filter extraction on dev:** 0 wrong entity/year filters; 6/75 questions name no company (no filter).
+  - **Implementation choices:** naive index now chunks raw PyMuPDF text (pages hold Docling text after stage-2 ingest); page dedupe is within a document only (cross-document dedupe would hide gold pages); quarantined text is also kept out of `pages.text_clean`; `pages.render_path` stays null until the stage-4 evidence view renders pages on demand; BM25 runs unstemmed (no PyStemmer).
+  - **Approved spend:** rows 2–3 index + dev, two size variants, smoke runs (≈ $2.04).
 - 2026-12-08 — Stage 2 started on branch `stage-2-ingestion-retrieval`:
   - **Decisions:** Docling with OCR off (ADR 0014); schema additions bbox/parent_id/render_path (ADR 0015); Docling cache by raw_hash (ADR 0016).
   - **Schema migration** `68fcf182851b`: concept_aliases table + the three ADR 0015 columns; upgrade/downgrade round-trip and `alembic check` clean. 23 tests pass.
