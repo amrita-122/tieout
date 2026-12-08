@@ -1,0 +1,31 @@
+"""Settings loaded from the environment / .env (never commit .env)."""
+
+from functools import lru_cache
+from pathlib import Path
+
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+REPO_ROOT = Path(__file__).resolve().parents[2]
+DATA_DIR = REPO_ROOT / "data"
+RAW_DIR = DATA_DIR / "raw"
+DERIVED_DIR = DATA_DIR / "derived"
+EVALS_DIR = REPO_ROOT / "evals"
+CONFIGS_DIR = REPO_ROOT / "configs"
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(env_file=REPO_ROOT / ".env", extra="ignore")
+
+    database_url: str = "postgresql+psycopg://tieout:tieout@localhost:5432/tieout"
+    anthropic_api_key: str | None = None
+    openai_api_key: str | None = None
+    sec_user_agent: str | None = None
+
+    generation_model: str = "claude-haiku-5-5"
+    judge_model: str = "claude-sonnet-5-5"
+    embedding_model: str = "text-embedding-3-small"
+
+
+@lru_cache
+def get_settings() -> Settings:
+    return Settings()
