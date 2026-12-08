@@ -121,7 +121,12 @@ class ChunkRow(Base):
     # ADR 0018: structured metadata, e.g. table {caption, units, scale, period_columns, row_range}.
     meta: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
     tsv: Mapped[Any] = mapped_column(
-        TSVECTOR, Computed("to_tsvector('english', content)", persisted=True)
+        TSVECTOR,
+        # ADR 0021: the context header is indexed too.
+        Computed(
+            "to_tsvector('english', coalesce(context_header, '') || ' ' || content)",
+            persisted=True,
+        ),
     )
 
 

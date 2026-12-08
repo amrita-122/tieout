@@ -103,6 +103,7 @@ def corpus(session: Session) -> dict[str, int]:
                 document_id=ids["TESTCO-B-doc"],
                 page_id=ids["TESTCO-B-page"],
                 content="capital expenditures rose",
+                context_header="TESTCO-B | 10-K FY2023 | Item 7. Liquidity",
                 content_hash="e" * 64,
                 index_version=IV,
                 embedding=_vec(0),
@@ -168,3 +169,8 @@ def test_bm25_respects_prefilters(session: Session, corpus: dict[str, int]) -> N
         "liquidity child one",
         "liquidity child two",
     }
+
+
+def test_fts_matches_context_header(session: Session, corpus: dict[str, int]) -> None:
+    hits = fts_search(session, "liquidity item", index_version=IV)
+    assert "capital expenditures rose" in [h.content for h in hits]  # header-only words (ADR 0021)

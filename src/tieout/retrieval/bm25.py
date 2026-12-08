@@ -1,7 +1,7 @@
 """Offline BM25 (bm25s) for the BM25-vs-FTS ablation row. Eval-only (ADR 0011, ADR 0019).
 
 The index is built in memory per index_version at the start of an eval run, over the
-same searchable chunks and text as Postgres FTS (chunk content). Pre-filters, ACL
+same searchable chunks and text as Postgres FTS (context header + content, ADR 0021). Pre-filters, ACL
 included, are applied before scoring: the allowed chunk ids come from the same SQL
 filter as dense/FTS and become a bm25s weight mask, so nothing is post-filtered.
 No stemmer (PyStemmer is not an approved dependency); FTS stems, so the row notes it.
@@ -35,7 +35,7 @@ _lock = threading.Lock()
 class BM25Index:
     def __init__(self, s: Session, index_version: str) -> None:
         rows = s.execute(
-            select(ChunkRow.id, ChunkRow.content)
+            select(ChunkRow.id, ChunkRow.context_header, ChunkRow.content)
             .where(ChunkRow.index_version == index_version, ChunkRow.embedding.is_not(None))
             .order_by(ChunkRow.id)
         ).all()
@@ -44,7 +44,7 @@ class BM25Index:
         self.pos = {int(c): i for i, c in enumerate(self.ids)}
         self.model = bm25s.BM25()
         self.model.index(
-            bm25s.tokenize([r[1] for r in rows], show_progress=False), show_progress=False
+            bm25s.tokenize([f"{r[1] or ''} {r[2]}" for r in rows], show_progress=False), show_progress=False
         )
 
     def search(
