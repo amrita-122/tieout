@@ -1,0 +1,263 @@
+# TieOut — Tasks
+
+Live build plan. Stage order follows [ADR 0008](decisions/0008-stage-order-report-before-production.md): the change report comes before the production layer.
+The **MVP line** is the end of stage 4. Its adoption is pending user confirmation (OPEN_QUESTIONS #6).
+
+Each task is ticked only when its check passes. Anything that hits the decision gate in CLAUDE.md goes to OPEN_QUESTIONS first.
+
+**Current stage:** 0 → 1 (docs scaffolded; stage 1 not started)
+
+## Stage 1 — Eval harness + naive baseline
+Status: not started
+
+- [ ] Repo setup:
+  - [ ] `uv init` with Python 3.12 pinned
+  - [ ] ruff + mypy + pytest
+  - [ ] `docker-compose.yml` with Postgres + pgvector
+  - [ ] Alembic
+  - [ ] `.env.example`
+- [ ] Get the user's approval for the initial dependency list (decision gate).
+- [ ] Download FinanceBench open-source (questions + PDFs) to `data/raw/financebench/`, recording source and date.
+- [ ] Usable-count check: verify each question's doc exists and opens. Write the real usable count and the list of broken items to `evals/financebench/README.md`.
+- [ ] Stratified dev/test split by question type:
+  - [ ] write the split file
+  - [ ] record its SHA-256 in `evals/LOCKED_TEST.md`
+  - [ ] add a test that fails if the split changes
+- [ ] Metrics code:
+  - [ ] doc/page recall@k, precision@k, MRR, nDCG@k
+  - [ ] numeric match with tolerance rules
+  - [ ] LLM-judge correctness (Sonnet 5.5)
+  - [ ] cost and latency capture
+- [ ] `eval_runs` results table (Alembic migration) and a writer that logs config, git SHA, metrics and cost.
+- [ ] LLM provider interface + Anthropic implementation, with token/cost accounting.
+- [ ] Naive pipeline:
+  - [ ] PyMuPDF text
+  - [ ] fixed 512-token chunks
+  - [ ] text-embedding-3-small
+  - [ ] pgvector dense top-5
+  - [ ] simple prompt (Haiku 5.5)
+- [ ] Single command runs the eval end to end.
+
+**Done when:** row 1 of the ablation table is filled from a single command (dev first, then one test run).
+
+## Stage 2 — Ingestion + retrieval engine
+Status: not started
+
+Ingestion:
+- [ ] Stage-2 schema migration:
+  - [ ] entities, documents, pages, chunks
+  - [ ] index_versions, concept_aliases
+  - [ ] proposed additions (bbox coordinates, `chunks.parent_id`, page render path). These need approval (OPEN_QUESTIONS #3).
+- [ ] Fetch with raw_hash and skip-on-same-hash.
+- [ ] Docling parse with page numbers. Cache parsed output by raw_hash (OPEN_QUESTIONS #4).
+- [ ] Store Docling bounding boxes for evidence highlights.
+- [ ] Clean:
+  - [ ] page furniture
+  - [ ] HTML junk
+  - [ ] unicode, ligatures, hyphens
+  - [ ] number normalization with scale metadata
+  - [ ] TOC/index page removal
+- [ ] Dedupe by page_hash.
+- [ ] Section paths from headings.
+- [ ] Tables as units:
+  - [ ] row-group splits with repeated headers
+  - [ ] caption, units/scale and period columns as metadata
+- [ ] Full metadata on every document and chunk.
+- [ ] Injection scan + quarantine. The scan only, using a simple rule set; red-team evaluation comes in stage 5.
+- [ ] Check: every FinanceBench doc ingests with pages intact, a 20-table header spot check passes, and a re-run is a no-op.
+
+Retrieval (one config toggle + one ablation row + one commit each, tuned on dev):
+- [ ] Structure-aware chunking + context headers.
+- [ ] Parent–child retrieval.
+- [ ] Metadata pre-filters (SQL), using pgvector iterative index scans.
+- [ ] Postgres FTS + dense hybrid with RRF (k=60, tune on dev).
+- [ ] Offline BM25 (`bm25s`) vs FTS ablation row on dev (ADR 0011).
+- [ ] Query transformation: rewrite, multi-query, HyDE, decomposition, routing.
+- [ ] Two-stage doc → page → chunk.
+- [ ] Rerank with bge-reranker (CPU) over the top 30–50, keeping 5–8.
+- [ ] Context assembly:
+  - [ ] dedupe
+  - [ ] parent expansion
+  - [ ] ordering
+  - [ ] token budget
+  - [ ] citation IDs
+  - [ ] delimiters
+
+**Done when:** every stage can be toggled by config, and the ablation table has one row per technique on test.
+
+## Stage 3 — Facts + verifier
+Status: not started
+
+- [ ] Facts table migration. XBRL companyfacts loader with rate limiting and caching (needs the SEC User-Agent string from the user, OPEN_QUESTIONS #10).
+- [ ] Concept alias map, hand-maintained and tested.
+- [ ] Period normalization:
+  - [ ] 3-month vs YTD durations
+  - [ ] instant vs duration facts
+  - [ ] non-calendar fiscal years
+- [ ] `get_fact` tool returning value + provenance, or not_found.
+- [ ] `calculator` tool (Python, no LLM math) returning the result + the formula used.
+- [ ] Router:
+  - narrative → retrieval
+  - numeric → facts + calculator
+  - multi-period/multi-entity → decompose
+  - advice → refuse
+  - out of scope → abstain
+- [ ] Claim verifier:
+  - [ ] atomic claim split
+  - [ ] numeric/comparative recompute with tolerance
+  - [ ] narrative entailment judge
+  - [ ] citation check
+  - [ ] abstain rule
+- [ ] Structured output contract (Pydantic).
+- [ ] Judge calibration:
+  - [ ] the user hand-labels 30 answers
+  - [ ] report the agreement rate
+- [ ] Measure verifier cost/latency; batch claims if needed (OPEN_QUESTIONS #5).
+
+**Done when:** the verifier row is in the ablation table; numeric match and faithfulness are reported before and after the verifier on test; no unverified number is shown without ⚠.
+
+## Stage 4 — Change report + investigator agent + evidence UI  *(was stage 5; MVP line)*
+Status: not started
+
+- [ ] `changes` table migration.
+- [ ] Comparable-filing rule (same form + period type; an amendment replaces its original).
+- [ ] Numeric diffs:
+  - [ ] YoY same-period comparison
+  - [ ] materiality threshold (±10% + absolute floor, configurable)
+- [ ] Restatement detection: same (entity, concept, period) with a new value.
+- [ ] Risk-factor splitting and matching:
+  - [ ] Item 1A items
+  - [ ] embedding + title similarity, Hungarian/greedy matching
+  - [ ] LLM classification of low-similarity pairs
+  - [ ] 10-K focus (OPEN_QUESTIONS #2)
+- [ ] Planted-change eval set (ADR 0010), about 10 companies × consecutive filings:
+  - [ ] Claude drafts candidate numeric changes and restatements
+  - [ ] the **user hand-checks about 100** against the filing text
+  - [ ] risk-factor changes are hand-labelled
+  - [ ] XBRL auto-labels are kept as regression tests only
+- [ ] Investigator LangGraph graph:
+  - [ ] plan → retrieve → draft → verify → decide
+  - [ ] caps: 2 retries, token budget, timeout
+- [ ] Measure the agent vs the plain pipeline (ablation row).
+- [ ] REST endpoints:
+  - [ ] /entities
+  - [ ] /entities/{id}/documents
+  - [ ] /documents/{id}/changes
+  - [ ] /changes/{id}/evidence
+  - [ ] /pages/{id}
+- [ ] Frontend setup:
+  - [ ] React + TS in `web/` (needs Node installed, OPEN_QUESTIONS #9)
+  - [ ] PDF viewer
+- [ ] UI: watchlist page, change report page with badges, and the evidence view (side-by-side pages, highlights, explanation, citations).
+- [ ] UI output sanitization: no remote images, and links only to allowlisted domains.
+- [ ] Weekly digest: generate as a file first. Sending by email/Slack needs approval.
+
+**Done when:** planted-change precision/recall is reported per change type, the agent-vs-pipeline row is measured, and the evidence view works end to end.
+
+## Stage 5 — Production layer  *(was stage 4)*
+Status: not started
+
+- [ ] Postgres-backed job queue + worker (library choice needs approval).
+- [ ] EDGAR submissions polling: new accession numbers become ingest jobs.
+- [ ] HTML → PDF rendering of live filings with headless Chromium (ADR 0009).
+- [ ] Incremental indexing:
+  - [ ] skip unchanged content by raw_hash / content_hash
+  - [ ] re-embed only changed chunks
+- [ ] Amendments:
+  - [ ] set supersedes_doc_id
+  - [ ] exclude the original by default
+  - [ ] re-run its change report
+- [ ] Deletion:
+  - [ ] one transaction over chunks, vectors, cache and evidence links
+  - [ ] tombstones
+- [ ] Index versions:
+  - [ ] blue-green build
+  - [ ] eval against the new version
+  - [ ] active pointer switch
+  - [ ] rollback
+- [ ] ACL roles:
+  - [ ] public, analyst and internal roles
+  - [ ] signed session value
+  - [ ] role switcher
+  - [ ] SYNTHETIC internal docs
+- [ ] Red-team set:
+  - [ ] direct, hidden and multilingual injection docs
+  - [ ] leak probes per role
+  - [ ] attack success rate with each defense on and off
+- [ ] Advice guardrail, rate limits, max input length, per-request token budget.
+- [ ] Cache:
+  - [ ] exact normalized-query cache
+  - [ ] semantic layer behind a threshold, with the false-hit rate measured (OPEN_QUESTIONS #1)
+  - [ ] invalidation on doc change
+- [ ] Langfuse tracing per stage. Eval runs link to their traces.
+- [ ] Structured JSON logs with redaction. Cost and latency per stage, query and report. Metrics page.
+- [ ] CI with GitHub Actions:
+  - [ ] lint, type-check, unit tests
+  - [ ] dev-subset eval gate
+  - [ ] fail on any ACL leak
+- [ ] Full Docker Compose (api, worker, db, web).
+
+**Done when:** a real new filing flows in automatically, the leak rate is 0, injection metrics are reported, and CI fails on regression.
+
+## Stage 6 — Chat tab + chat agent + MCP server
+Status: not started
+
+- [ ] Chat LangGraph agent:
+  - [ ] tools: search_filings, get_fact, compare_periods, calculator
+  - [ ] caps: about 6 tool calls, token budget, timeout
+  - [ ] output always passes the verifier
+- [ ] Argument validation (entity on the watchlist, period exists); ACL injected by the server.
+- [ ] POST /ask, streamed: {answer, claims[], citations[], abstained}.
+- [ ] Scoped chat UI, open-from-change with context pre-filled, number badges.
+- [ ] MCP server:
+  - [ ] tools: search_filings, get_fact, get_changes, get_evidence
+  - [ ] API key → role → ACL scope
+- [ ] End-to-end chat correctness on FinanceBench test.
+
+**Done when:** chat correctness is reported on test, and the MCP tools are usable from Claude Desktop.
+
+## Stage 7 — Municipal stage (Ontario FIR)
+Status: not started
+
+- [ ] FIR loader as a second facts source (schedule + line provenance).
+- [ ] Pick 3–5 municipalities. The user approves the list.
+- [ ] Ingest their budget books and audited statements.
+- [ ] Handle department renames between years.
+- [ ] Municipal eval set:
+  - [ ] numeric questions generated from FIR
+  - [ ] about 30 hand-written narrative questions
+- [ ] Second eval table.
+
+**Done when:** the second eval table shows transfer to public-sector finance.
+
+## Stage 8 — Deploy
+Status: not started
+
+- [ ] Render deploy for a fast public link (needs approval; costs money).
+- [ ] AWS:
+  - [ ] ECS Fargate, RDS + pgvector (confirm the iterative-scan version, OPEN_QUESTIONS #7)
+  - [ ] S3, Secrets Manager, EventBridge, CloudWatch
+  - [ ] IaC in `infra/`
+- [ ] README:
+  - [ ] ablation tables
+  - [ ] change-detection and safety metrics
+  - [ ] cost and latency
+  - [ ] a "where it still fails" section
+  - [ ] FinanceBench licence note
+  - [ ] SYNTHETIC labels
+- [ ] 60-second demo video.
+
+**Done when:** there is a live link and a demo video, and the README is complete.
+
+## Project definition of done
+- Both ablation tables are filled on locked test sets.
+- Change-detection and safety metrics are reported.
+- The README has a "where it still fails" section.
+- There is a 60-second demo video and a live link.
+
+## Session log
+<!-- newest first: YYYY-MM-DD — what was done — result/metric -->
+- 2026-12-07:
+  - Read the brief (rev 52).
+  - Scaffolded CLAUDE.md, BRIEF.md, TASKS.md, OPEN_QUESTIONS.md and ADRs 0000–0011.
+  - The user approved ADRs 0007–0011.
