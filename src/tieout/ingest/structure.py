@@ -30,7 +30,39 @@ def heading_level(text: str) -> int:
 
 
 def _title(text: str) -> str:
-    return re.sub(r"\s+", " ", text).strip().rstrip(".:")
+    t = re.sub(r"\s+", " ", text).strip()
+    t = re.sub(r"\s*\((?:amounts|dollars|\$)[^()]*\)$", "", t, flags=re.IGNORECASE)
+    return t.rstrip(".:")
+
+
+def item_scope(path: str) -> str:
+    """The Part > Item prefix of a section path (scope of a section-level scale note)."""
+    parts = path.split(SEP)
+    for i, p in enumerate(parts):
+        if heading_level(p) == 2:
+            return SEP.join(parts[: i + 1])
+    return parts[0] if parts else ""
+
+
+_ITEM_LINE = re.compile(r"^item\s+\d{1,2}[a-c]?\s*[.\-\u2013\u2014:]", re.IGNORECASE)
+_ENDS_WITH_PAGE = re.compile(r"\s\d{1,3}$")
+_SCALE_NOTE = re.compile(
+    r"^\(\s*(?:amounts|dollars|\$)?[^()]*\bin\s+(?:thousands|millions|billions)\b"
+)
+
+
+def is_heading(e: Element) -> bool:
+    """Docling headings, minus scale notes such as "(amounts in millions)"; plus short
+    text lines that are SEC Item headings Docling labelled as text (TOC lines that end
+    in a page number are not)."""
+    t = e.text.strip()
+    if len(t) > MAX_HEADING_CHARS * 2:
+        return False
+    if e.kind == "heading":
+        return len(t) <= MAX_HEADING_CHARS and not _SCALE_NOTE.match(t)
+    if e.kind == "text":
+        return bool(_ITEM_LINE.match(t)) and not _ENDS_WITH_PAGE.search(t)
+    return False
 
 
 def section_paths(elements: list[Element]) -> list[str]:
@@ -38,7 +70,7 @@ def section_paths(elements: list[Element]) -> list[str]:
     stack: list[tuple[int, str]] = []
     out = []
     for e in elements:
-        if e.kind == "heading" and len(e.text) <= MAX_HEADING_CHARS:
+        if is_heading(e):
             lvl = heading_level(e.text)
             while stack and stack[-1][0] >= lvl:
                 stack.pop()

@@ -29,16 +29,16 @@ from tieout.config import DERIVED_DIR
 from tieout.db import DocumentRow, EntityRow, PageRow, session_factory
 from tieout.index.embeddings import encoding
 from tieout.ingest import parse
-from tieout.ingest.clean import clean
+from tieout.ingest.clean import Scale, clean, detect_scale
 from tieout.ingest.elements import Element, from_docling
 from tieout.ingest.fetch import existing_document, fetch
 from tieout.ingest.scan import scan
-from tieout.ingest.structure import section_paths
+from tieout.ingest.structure import item_scope, section_paths
 from tieout.ingest.tables import Table, build_table, link_continuations, render
 
 UNITS_DIR = DERIVED_DIR / "units"
 QUARANTINE_DIR = DERIVED_DIR / "quarantine"
-INGEST_VERSION = "ingest-v1"  # bump when cleaning/structuring logic changes
+INGEST_VERSION = "ingest-v2"  # v2: Item text headings, section-level scales  # bump when cleaning/structuring logic changes
 
 
 def sha256_text(s: str) -> str:
@@ -112,6 +112,7 @@ def build_units(
             t = build_table(e, ctx, table_id=len(tables))
             tables.append((e, t))
             table_of[i] = t
+    inherit_section_scales(els, paths, table_of)
     link_continuations([(e, t) for e, t in tables if e.kind == "table"])
 
     units: list[Unit] = []
@@ -137,6 +138,35 @@ def build_units(
         units.append(u)
     stats = {"removed": dict(cr.removed), "toc_pages": sorted(cr.toc_pages)}
     return units, stats
+
+
+_SECTION_SCALE = re.compile(
+    r"\((?:[^()]*?\b)?(?:in|\$)\s*(?:thousands|millions|billions|thousand|million|billion)\b[^()]*\)",
+    re.IGNORECASE,
+)
+
+
+def inherit_section_scales(
+    els: list[Element], paths: list[str], table_of: dict[int, Table]
+) -> None:
+    """Filings often state the scale once per Item ("(amounts in millions, except per
+    share data)"). A table with no scale of its own inherits the last such note seen in
+    the same Item, marked scale_source="section" so later stages can tell it apart."""
+    current: dict[str, Scale] = {}
+    for i, e in enumerate(els):
+        scope = item_scope(paths[i])
+        if i in table_of:
+            t = table_of[i]
+            if t.scale is None and scope in current:
+                t.scale, t.scale_source = current[scope], "section"
+            elif t.scale is not None and t.scale_source is None:
+                t.scale_source = "table"
+            continue
+        if len(e.text) <= 300:
+            m = _SECTION_SCALE.search(e.text)
+            sc = detect_scale(m.group(0)) if m else None
+            if sc:
+                current[scope] = sc
 
 
 def page_texts(units: list[Unit], n_pages: int) -> list[str]:

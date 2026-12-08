@@ -44,7 +44,8 @@ class BM25Index:
         self.pos = {int(c): i for i, c in enumerate(self.ids)}
         self.model = bm25s.BM25()
         self.model.index(
-            bm25s.tokenize([f"{r[1] or ''} {r[2]}" for r in rows], show_progress=False), show_progress=False
+            bm25s.tokenize([f"{r[1] or ''} {r[2]}" for r in rows], show_progress=False),
+            show_progress=False,
         )
 
     def search(

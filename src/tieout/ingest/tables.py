@@ -33,6 +33,7 @@ class Table:
     period_columns: list[str]
     header_found: bool
     continued_from: int | None = None  # table_id of the table this continues
+    scale_source: str | None = None  # "table" (stated with the table) | "section" (inherited)
     table_id: int = 0
     extra: dict[str, Any] = field(default_factory=dict)
 
@@ -43,6 +44,7 @@ class Table:
             "units": self.scale.units if self.scale else None,
             "scale": self.scale.factor if self.scale else None,
             "scale_phrase": self.scale.phrase if self.scale else None,
+            "scale_source": (self.scale_source or "table") if self.scale else None,
             "period_columns": self.period_columns,
             "columns": self.columns,
             "n_rows": len(self.rows),
@@ -153,7 +155,8 @@ def link_continuations(tables: list[tuple[Element, Table]]) -> None:
         ):
             t.columns = list(prev.columns)
             t.caption = t.caption or prev.caption
-            t.scale = t.scale or prev.scale
+            if prev.scale is not None and (t.scale is None or t.scale_source == "section"):
+                t.scale, t.scale_source = prev.scale, prev.scale_source
             t.period_columns = list(prev.period_columns)
             t.continued_from = prev.continued_from or prev.table_id
             t.header_found = True

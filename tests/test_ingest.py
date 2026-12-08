@@ -293,3 +293,42 @@ def test_dollar_million_scale_note_and_partial_spanning_label() -> None:
     t = build_table(el("table", grid=g), [])
     assert t.columns[0] == "" and t.scale is not None and t.scale.factor == 10**6
     assert t.rows[1] == ["Reconciliation", "", "", ""]
+
+
+def test_item_text_lines_become_headings_and_scale_notes_do_not() -> None:
+    els = [
+        el("heading", "PART II"),
+        el("text", "Item 6. Reserved"),
+        el(
+            "text",
+            "Item 7-Management's Discussion and Analysis (amounts in millions, except per share data)",
+        ),
+        el("heading", "(amounts in millions)"),
+        el("text", "Net sales grew."),
+        el("text", "Item 8. Financial Statements 35"),  # TOC line: ends in a page number
+    ]
+    p = section_paths(els)
+    assert p[4] == "PART II > Item 7-Management's Discussion and Analysis"
+    assert p[5] == p[4]
+
+
+def test_section_scale_inherited_and_marked() -> None:
+    g = [[Cell("", True), Cell("2021", True)], [Cell("Interest expense"), Cell("171")]]
+    own = [[Cell("(in thousands)", True), Cell("2021", True)], [Cell("Shares"), Cell("5")]]
+    els = [
+        el("heading", "PART II"),
+        el("heading", "Item 7. MD&A"),
+        el("text", "(amounts in millions, except per share data)"),
+        el("text", "Overview paragraph one."),
+        el("text", "Overview paragraph two."),
+        el("text", "Overview paragraph three."),
+        el("table", page=0, grid=g),
+        el("table", page=0, grid=own),
+        el("heading", "Item 8. Financial Statements"),
+        el("table", page=1, grid=g),
+    ]
+    units, _ = build_units(els, 2)
+    t1, t2, t3 = [u for u in units if u.kind == "table"]
+    assert t1.meta["scale"] == 10**6 and t1.meta["scale_source"] == "section"
+    assert t2.meta["scale"] == 1000 and t2.meta["scale_source"] == "table"
+    assert t3.meta["scale"] is None  # a new Item does not inherit Item 7's note
