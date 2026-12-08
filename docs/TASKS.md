@@ -1,7 +1,6 @@
 # TieOut — Tasks
 
 Live build plan. Stage order follows [ADR 0008](decisions/0008-stage-order-report-before-production.md): the change report comes before the production layer.
-The **MVP line** is the end of stage 4. Its adoption is pending user confirmation (OPEN_QUESTIONS #6).
 
 Each task is ticked only when its check passes. Anything that hits the decision gate in CLAUDE.md goes to OPEN_QUESTIONS first.
 
@@ -116,7 +115,7 @@ Status: not started
 
 **Done when:** the verifier row is in the ablation table; numeric match and faithfulness are reported before and after the verifier on test; no unverified number is shown without ⚠.
 
-## Stage 4 — Change report + investigator agent + evidence UI  *(was stage 5; MVP line)*
+## Stage 4 — Change report + investigator agent + evidence UI  
 Status: not started
 
 - [ ] `changes` table migration.

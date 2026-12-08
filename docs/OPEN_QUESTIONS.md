@@ -40,10 +40,6 @@ An LLM entailment check on every narrative claim multiplies calls per answer.
   - Measure $ and p95 with and without batching.
   - Decide the rest from the numbers.
 
-### 6. MVP line (planning)
-After ADR 0008, the first stopping point with the main product working is the end of stage 4.
-- **Recommendation:** confirm the end of stage 4 as the MVP line. Stages 5–8 are upgrades.
-
 ### 7. pgvector version on RDS (stage 8)
 Iterative index scans, used for filtered top-k, need pgvector 0.8 or later.
 - **Recommendation:** pin pgvector ≥ 0.8 locally and confirm RDS support before stage 8. Fallback: raise `ef_search` / over-fetch k.
@@ -61,13 +57,11 @@ Separately, FinanceBench is licensed CC-BY-NC 4.0. That is fine for a portfolio,
 Node.js and psql are not installed (Docker is).
 - **Recommendation:** install Node LTS via Homebrew or nvm before stage 4. psql is optional (`docker exec` works).
 
-### 10. SEC User-Agent contact string (blocks stage 3 / any EDGAR call)
-SEC fair-access policy needs a descriptive User-Agent with contact info. Claude won't use personal details without the user's say-so.
-- **Needed:** the exact string to use, e.g. `TieOut research project <contact>`. Store it in `.env` as `SEC_USER_AGENT`.
-
 ## Resolved
 - **LLM provider** → Anthropic: Haiku 5.5 generates, Sonnet 5.5 judges. Decided 2026-12-07, [ADR 0007](decisions/0007-llm-provider-anthropic.md).
 - **Stage order** → change report before production layer. Decided 2026-12-07, [ADR 0008](decisions/0008-stage-order-report-before-production.md).
 - **Pages for HTML filings** → render to PDF with headless Chromium. Decided 2026-12-07, [ADR 0009](decisions/0009-html-filings-rendered-to-pdf.md).
 - **Numeric-change ground truth** → a hand-labelled subset. Decided 2026-12-07, [ADR 0010](decisions/0010-hand-labelled-numeric-change-set.md).
 - **Lexical search** → FTS ships, with a BM25 ablation row. Decided 2026-12-07, [ADR 0011](decisions/0011-fts-with-bm25-ablation.md).
+- **MVP line** → the end of stage 4. Confirmed by the user 2026-12-07.
+- **SEC User-Agent** → the user approved using their name/email. The user sets it in `.env` as `SEC_USER_AGENT` (gitignored, never committed or logged). Decided 2026-12-07.

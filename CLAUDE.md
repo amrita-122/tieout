@@ -1,11 +1,11 @@
 # CLAUDE.md — TieOut
 
-TieOut is a **verified filing change monitor**. When a company (SEC 10-K/10-Q) or an Ontario municipality publishes a new filing, it:
+It is a **verified filing change monitor**. When a company (SEC 10-K/10-Q) or an Ontario municipality publishes a new filing, it:
 - reports what changed since the previous comparable filing,
 - proves every number against official structured data (XBRL / FIR),
 - shows the evidence page by page.
 
-It is a portfolio project. Its value is **measured proof**: ablations, verification, change-detection precision/recall, and leak/injection metrics.
+ Its value is **measured proof**: ablations, verification, change-detection precision/recall, and leak/injection metrics.
 
 ## Read these first
 
