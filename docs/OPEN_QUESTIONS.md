@@ -19,20 +19,6 @@ Most 10-Qs only say "no material changes to risk factors", so risk-factor diffs 
   - For 10-Qs, show only any explicit updates they contain.
   - State this in the README.
 
-### 3. Data-model gaps (blocks stage 2 migration)
-The brief's schema has no columns for:
-- (a) highlight bounding boxes for the evidence view, which `GET /pages/{id}` promises;
-- (b) `chunks.parent_id` for parent–child retrieval;
-- (c) a page render/PDF path.
-- **Recommendation:** add `pages.render_path`, `chunks.parent_id`, and `chunks.bbox jsonb` (page coordinates).
-
-### 4. Docling CPU parse time (stage 2)
-About 84 filings of roughly 100–300 pages each could take hours on CPU.
-- **Recommendation:**
-  - Cache parsed output keyed by raw_hash.
-  - Run parsing as a resumable batch.
-  - Timebox table-quality work as the brief says.
-
 ### 5. Verifier cost and latency (stage 3)
 An LLM entailment check on every narrative claim multiplies calls per answer.
 - **Recommendation:**
@@ -58,6 +44,9 @@ Node.js and psql are not installed (Docker is).
 - **Recommendation:** install Node LTS via Homebrew or nvm before stage 4. psql is optional (`docker exec` works).
 
 ## Resolved
+- **Docling dependency** → add `docling`, OCR off, accurate TableFormer; pypdfium2 for page renders. Decided 2026-12-08, [ADR 0014](decisions/0014-docling-parser.md).
+- **Data-model gaps** → add `chunks.bbox jsonb`, `chunks.parent_id`, `pages.render_path`. Decided 2026-12-08, [ADR 0015](decisions/0015-stage-2-schema-additions.md).
+- **Docling parse time** → cache Docling JSON by raw_hash in `data/derived/`, resumable batch. Decided 2026-12-08, [ADR 0016](decisions/0016-docling-parse-cache.md).
 - **LLM provider** → Anthropic: Haiku 5.5 generates, Sonnet 5.5 judges. Decided 2026-12-07, [ADR 0007](decisions/0007-llm-provider-anthropic.md).
 - **Stage order** → change report before production layer. Decided 2026-12-07, [ADR 0008](decisions/0008-stage-order-report-before-production.md).
 - **Pages for HTML filings** → render to PDF with headless Chromium. Decided 2026-12-07, [ADR 0009](decisions/0009-html-filings-rendered-to-pdf.md).
