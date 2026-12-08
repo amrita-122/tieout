@@ -17,6 +17,7 @@ dependencies = [
     "pydantic>=2.14.4",
     "pydantic-settings>=2.16.4",
     "pymupdf>=2.2",
+    "pypdfium2>=5.15.2",
     "pyyaml>=6.0.4",
     "sqlalchemy>=2.1.10",
     "tiktoken>=0.14.0",
@@ -50,6 +51,10 @@ strict = true
 ignore_missing_imports = true
 untyped_calls_exclude = ["pymupdf"]
 files = ["src", "tests"]
+
+[[tool.mypy.overrides]]
+module = ["docling_core.*", "docling.*"]
+implicit_reexport = true
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

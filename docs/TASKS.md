@@ -51,21 +51,21 @@ Ingestion:
   - [x] index_versions (stage 1), concept_aliases
   - [x] `chunks.bbox`, `chunks.parent_id`, `pages.render_path` (ADR 0015)
 - [x] Fetch with raw_hash and skip-on-same-hash (`ingest/fetch.py`: allowlisted hosts, per-host rate limit, raw files never overwritten).
-- [ ] Docling parse with page numbers (ADR 0014). Cache parsed output by raw_hash (ADR 0016).
+- [x] Docling parse with page numbers (ADR 0014). Cache parsed output by raw_hash (ADR 0016). `ingest/parse.py`, resumable batch.
 - [ ] Store Docling bounding boxes for evidence highlights.
-- [ ] Clean:
-  - [ ] page furniture
-  - [ ] HTML junk
-  - [ ] unicode, ligatures, hyphens
-  - [ ] number normalization with scale metadata
-  - [ ] TOC/index page removal
-- [ ] Dedupe by page_hash.
-- [ ] Section paths from headings.
-- [ ] Tables as units:
-  - [ ] row-group splits with repeated headers
-  - [ ] caption, units/scale and period columns as metadata
+- [x] Clean (`ingest/clean.py`):
+  - [x] page furniture
+  - [x] HTML junk
+  - [x] unicode, ligatures, hyphens
+  - [x] number normalization with scale metadata
+  - [x] TOC/index page removal
+- [x] Dedupe by page_hash (within a document; re-uploads caught by raw_hash).
+- [x] Section paths from headings (`ingest/structure.py`).
+- [x] Tables as units (`ingest/tables.py`):
+  - [x] row-group splits with repeated headers
+  - [x] caption, units/scale and period columns as metadata
 - [ ] Full metadata on every document and chunk.
-- [ ] Injection scan + quarantine. The scan only, using a simple rule set; red-team evaluation comes in stage 5.
+- [x] Injection scan + quarantine (ADR 0017, `ingest/scan.py`). The scan only, using a simple rule set; red-team evaluation comes in stage 5.
 - [ ] Check: every FinanceBench doc ingests with pages intact, a 20-table header spot check passes, and a re-run is a no-op.
 
 Retrieval (one config toggle + one ablation row + one commit each, tuned on dev):
