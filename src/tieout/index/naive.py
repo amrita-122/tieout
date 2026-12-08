@@ -82,7 +82,8 @@ def load_document(
     s.flush()
     with pymupdf.open(PDF_DIR / f"{doc_name}.pdf") as pdf:
         for i, page in enumerate(pdf):
-            text = page.get_text()
+            # Postgres text cannot hold NUL; PyMuPDF emits it for some glyphs.
+            text = page.get_text().replace("\x00", "")
             s.add(
                 PageRow(document_id=doc.id, page_no=i, page_hash=sha256_text(text), text_clean=text)
             )
