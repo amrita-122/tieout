@@ -66,7 +66,7 @@ Ingestion:
   - [x] caption, units/scale and period columns as metadata
 - [ ] Full metadata on every document and chunk.
 - [x] Injection scan + quarantine (ADR 0017, `ingest/scan.py`). The scan only, using a simple rule set; red-team evaluation comes in stage 5.
-- [ ] Check: every FinanceBench doc ingests with pages intact, a 20-table header spot check passes, and a re-run is a no-op.
+- [x] Check: every FinanceBench doc ingests with pages intact, a 20-table header spot check passes, and a re-run is a no-op.
 
 Retrieval (one config toggle + one ablation row + one commit each, tuned on dev):
 - [ ] Structure-aware chunking + context headers.
@@ -259,6 +259,12 @@ Status: not started
 
 ## Session log
 <!-- newest first: YYYY-MM-DD — what was done — result/metric -->
+- 2026-12-08 — **Ingestion check PASS** on all 84 FinanceBench docs (Docling batch done, 12,013 pages):
+  - 84/84 ingested with pages intact; 0 gold evidence pages missing; table header spot check 20/20; second run 84/84 unchanged; 0 units quarantined.
+  - **Ingest v2** (`da5dfce`): Item lines that Docling labels as text become headings (not TOC lines ending in a page number); scale notes are no longer headings; tables without their own scale take the last scale note in their Item (`scale_source: "section"`). Tables with no scale: Costco 84% → 18%, Boeing 70% → 9%.
+  - Note: WALMART_2019_10K has 32 empty pages; they are blank in the PDF itself (checked with PyMuPDF).
+  - **Metadata gaps:** FinanceBench gives no filed date, accession number or period end for most docs; filling them needs SEC EDGAR lookups (outward-facing, not done). `period_end` is never guessed.
+  - First smoke run failed on a transient OpenAI connection error before embedding anything (no cost); rerun.
 - 2026-12-08 — Stage 2 ingestion + retrieval code (no paid runs yet):
   - **Decisions:** quarantine JSONL (ADR 0017); `chunks.meta` (ADR 0018); reranker/bm25s deps with conditions (ADR 0019); spend approved per run (ADR 0020); FTS indexes context header (ADR 0021).
   - **Ingestion:** fetch (allowlist, rate limit, skip-on-same-hash); Docling parse cache (OCR off, ~0.7 s/page on 8 CPU threads, batch running); clean/dedupe/section paths/tables/metadata/injection scan → pages in DB + units in `data/derived/units/`. Re-run is a no-op on the 16 docs ingested so far; table spot check 20/20 on the partial set (full check pending the batch).
