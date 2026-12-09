@@ -52,7 +52,7 @@ Ingestion:
   - [x] `chunks.bbox`, `chunks.parent_id`, `pages.render_path` (ADR 0015)
 - [x] Fetch with raw_hash and skip-on-same-hash (`ingest/fetch.py`: allowlisted hosts, per-host rate limit, raw files never overwritten).
 - [x] Docling parse with page numbers (ADR 0014). Cache parsed output by raw_hash (ADR 0016). `ingest/parse.py`, resumable batch.
-- [ ] Store Docling bounding boxes for evidence highlights.
+- [x] Store Docling bounding boxes for evidence highlights.
 - [x] Clean (`ingest/clean.py`):
   - [x] page furniture
   - [x] HTML junk
@@ -64,7 +64,7 @@ Ingestion:
 - [x] Tables as units (`ingest/tables.py`):
   - [x] row-group splits with repeated headers
   - [x] caption, units/scale and period columns as metadata
-- [ ] Full metadata on every document and chunk.
+- [x] Full metadata on every document and chunk.
 - [x] Injection scan + quarantine (ADR 0017, `ingest/scan.py`). The scan only, using a simple rule set; red-team evaluation comes in stage 5.
 - [x] Check: every FinanceBench doc ingests with pages intact, a 20-table header spot check passes, and a re-run is a no-op.
 
