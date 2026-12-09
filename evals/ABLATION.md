@@ -23,5 +23,6 @@ Source: `evals/runs.jsonl` (run ids are also in the `eval_runs` DB table). Corre
 | Configuration | Doc R@5 | Page R@5 | MRR | nDCG@5 | Numeric match | Correct | Abstained | $/query | p95 latency | Run |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | Naive | 0.880 | 0.327 [0.23, 0.43] | 0.231 | 0.249 | 0.231 (n=26) | 0.360 [0.25, 0.47] | 0.560 | $0.00061 | 5.4 s | 2 @ b4ddf4c |
+| + structure chunking (384) + context headers | 0.947 | 0.493 [0.39, 0.61] | 0.325 | 0.358 | 0.269 (n=26) | 0.453 [0.35, 0.56] | 0.427 | $0.00044 | 4.4 s | 5 @ 6ab7475 |
 
 Brackets are bootstrap 95% CIs. For reference, the 2026 study's best page recall@5 baseline is 0.46. Its setup differs from ours, so the numbers aren't directly comparable.
