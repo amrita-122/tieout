@@ -259,6 +259,11 @@ Status: not started
 
 ## Session log
 <!-- newest first: YYYY-MM-DD — what was done — result/metric -->
+- 2026-12-10 — **Stage 2 dev runs** (approved spend; total ≈ $1.83 of ≈ $2.04, index builds included):
+  - Row 2 struct-384 + headers (run 5): page R@5 0.327 → 0.493, correct 0.360 → 0.453 vs naive; cheaper and faster.
+  - Row 3 parent–child (run 7): page R@5 0.413, correct 0.440 — no gain over row 2, higher cost and p95 (6.0 s).
+  - Size variants (runs 8, 9): 256 → 0.473 / 0.400; 512 → 0.480 / 0.427 (page R@5 / correct). 384 stays the default.
+  - Smoke runs 4 and 6 passed. Several runs failed mid-build on OpenAI 429s (concurrent builds) and DNS outages; builds resume per document, so runs now go one at a time.
 - 2026-12-08 — **Ingestion check PASS** on all 84 FinanceBench docs (Docling batch done, 12,013 pages):
   - 84/84 ingested with pages intact; 0 gold evidence pages missing; table header spot check 20/20; second run 84/84 unchanged; 0 units quarantined.
   - **Ingest v2** (`da5dfce`): Item lines that Docling labels as text become headings (not TOC lines ending in a page number); scale notes are no longer headings; tables without their own scale take the last scale note in their Item (`scale_source: "section"`). Tables with no scale: Costco 84% → 18%, Boeing 70% → 9%.

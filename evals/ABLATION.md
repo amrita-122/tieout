@@ -25,5 +25,7 @@ Source: `evals/runs.jsonl` (run ids are also in the `eval_runs` DB table). Corre
 | Naive | 0.880 | 0.327 [0.23, 0.43] | 0.231 | 0.249 | 0.231 (n=26) | 0.360 [0.25, 0.47] | 0.560 | $0.00061 | 5.4 s | 2 @ b4ddf4c |
 | + structure chunking (384) + context headers | 0.947 | 0.493 [0.39, 0.61] | 0.325 | 0.358 | 0.269 (n=26) | 0.453 [0.35, 0.56] | 0.427 | $0.00044 | 4.4 s | 5 @ 6ab7475 |
 | + parent–child (128-token children → parents ≤1500) | 0.933 | 0.413 [0.31, 0.53] | 0.321 | 0.338 | 0.269 (n=26) | 0.440 [0.32, 0.55] | 0.427 | $0.00054 | 6.0 s | 7 @ 98f872f |
+| Row 2 size variant: 256-token chunks (dev only) | 0.907 | 0.473 [0.37, 0.58] | 0.311 | 0.345 | 0.231 (n=26) | 0.400 [0.29, 0.51] | 0.440 | $0.00043 | 5.1 s | 8 @ 5f268b2 |
+| Row 2 size variant: 512-token chunks (dev only) | 0.907 | 0.480 [0.37, 0.59] | 0.304 | 0.340 | 0.269 (n=26) | 0.427 [0.32, 0.55] | 0.453 | $0.00046 | 5.2 s | 9 @ 5f268b2 |
 
 Brackets are bootstrap 95% CIs. For reference, the 2026 study's best page recall@5 baseline is 0.46. Its setup differs from ours, so the numbers aren't directly comparable.
