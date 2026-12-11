@@ -4,7 +4,7 @@ Live build plan. Stage order follows [ADR 0008](decisions/0008-stage-order-repor
 
 Each task is ticked only when its check passes. Anything that hits the decision gate in CLAUDE.md goes to OPEN_QUESTIONS first.
 
-**Current stage:** 2 (ingestion + retrieval engine), in progress.
+**Current stage:** 3 (facts + verifier), started before the stage-2 retrieval rows finish (ADR 0022). Stage 2: ingestion done, retrieval rows paused after rows 2–3.
 
 ## Stage 1 — Eval harness + naive baseline
 Status: **done** (2026-12-07). Row 1 is in `evals/ABLATION.md`.
@@ -69,8 +69,8 @@ Ingestion:
 - [x] Check: every FinanceBench doc ingests with pages intact, a 20-table header spot check passes, and a re-run is a no-op.
 
 Retrieval (one config toggle + one ablation row + one commit each, tuned on dev):
-- [ ] Structure-aware chunking + context headers.
-- [ ] Parent–child retrieval.
+- [x] Structure-aware chunking + context headers. Dev row (run 5); test row pending.
+- [x] Parent–child retrieval. Dev row (run 7): no gain over row 2; test row pending.
 - [ ] Metadata pre-filters (SQL), using pgvector iterative index scans.
 - [ ] Postgres FTS + dense hybrid with RRF (k=60, tune on dev).
 - [ ] Offline BM25 (`bm25s`) vs FTS ablation row on dev (ADR 0011).
@@ -88,7 +88,7 @@ Retrieval (one config toggle + one ablation row + one commit each, tuned on dev)
 **Done when:** every stage can be toggled by config, and the ablation table has one row per technique on test.
 
 ## Stage 3 — Facts + verifier
-Status: not started
+Status: in progress (branch `stage-3-facts-verifier`, cut from stage 2; ADR 0022)
 
 - [ ] Facts table migration. XBRL companyfacts loader with rate limiting and caching (needs the SEC User-Agent string from the user, OPEN_QUESTIONS #10).
 - [ ] Concept alias map, hand-maintained and tested.
@@ -259,6 +259,7 @@ Status: not started
 
 ## Session log
 <!-- newest first: YYYY-MM-DD — what was done — result/metric -->
+- 2026-12-11 — Stage order changed (ADR 0022): stage 3 starts now on row-2 retrieval; stage-2 retrieval rows resume later.
 - 2026-12-10 — **Stage 2 dev runs** (approved spend; total ≈ $1.83 of ≈ $2.04, index builds included):
   - Row 2 struct-384 + headers (run 5): page R@5 0.327 → 0.493, correct 0.360 → 0.453 vs naive; cheaper and faster.
   - Row 3 parent–child (run 7): page R@5 0.413, correct 0.440 — no gain over row 2, higher cost and p95 (6.0 s).
