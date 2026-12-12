@@ -259,6 +259,7 @@ Status: not started
 
 ## Session log
 <!-- newest first: YYYY-MM-DD — what was done — result/metric -->
+- 2026-12-12 — **Run 18, verifier with ⚠ policy B (dev, no faithfulness, $0.38):** ⚠ in 52/75 answers (was 66); 72 claims labelled reasoning, 51 unsupported (was 97). Correct 0.653 vs 0.693 (run 17): the policy changes only ⚠ placement, so this is generation noise (CIs overlap). Numeric match 0.885 before = after; 1 verifier abstention.
 - 2026-12-12 — ADR 0027 (verifier ⚠ policy B): uncited reasoning → status `reasoning`, no ⚠; sweep accepts numbers equal to a cited fact; parser keeps "93.86 days"/"50 basis points", reads "10-Ks" as a form. Replay on run 17: answers with ⚠ 66 → 47. User approved closing stage 3 with test runs now on row-2 retrieval.
 - 2026-12-12 — Judge calibration: 30 hand labels vs Sonnet judge, agreement 93.3%, kappa 0.90 (judge errs strict; 2 disagreements). Faithfulness judge spot-check: 21 claims hand-checked, judge strict (2 false "unsupported"), no false "supported"; $0.10. Scorer now skips a sheet-name line above the CSV header.
 - 2026-12-12 — **Run 17, verifier fixed (dev):** no damage (0 corrections, 0 abstentions), correct 0.693 vs 0.707 without it (noise), numeric match 0.885 before = after, faithfulness 0.904 → 0.907. Cost: $/query (all) $0.00182 vs $0.00095; p95 18.1 s vs 10.5 s. **⚠ in 66/75 answers**: 97 claims unsupported, 87 "unclear"; 69 of them cite nothing (the model's reasoning, remarks about the excerpts), so they can't be checked.

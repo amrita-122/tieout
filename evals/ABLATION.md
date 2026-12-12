@@ -31,5 +31,6 @@ Commits were re-hashed on 2026-12-11 (trailer removal); run SHAs are pre-rewrite
 | + facts route + calculator (router, get_fact; faithfulness 0.900) | 0.920 | 0.460 [0.35, 0.57] | 0.326 | 0.350 | **0.885 (n=26)** [0.73, 1.00] | **0.707 [0.60, 0.80]** | 0.147 | $0.00095 (all) | 10.5 s | 15 @ 0f4ead5 |
 | + claim verifier (Haiku split + entailment; **buggy corrections, see run notes**; faithfulness 0.891 → 0.873) | 0.960 | 0.513 [0.41, 0.63] | 0.354 | 0.384 | 0.885 → 0.885 (n=26) | 0.653 [0.55, 0.76] | 0.227 | $0.00188 (all) | 25.0 s | 16 @ b50cfd8 |
 | + claim verifier, fixed (faithfulness 0.904 → 0.907; ⚠ in 66/75 answers) | 0.920 | 0.440 [0.33, 0.55] | 0.335 | 0.353 | 0.885 → 0.885 (n=26) | 0.693 [0.59, 0.79] | 0.160 | $0.00182 (all) | 18.1 s | 17 @ 5b9a10a |
+| + verifier ⚠ policy B (ADR 0027; no faithfulness pass; ⚠ in 52/75 answers) | 0.920 | 0.440 [0.33, 0.55] | 0.317 | 0.339 | 0.885 → 0.885 (n=26) | 0.653 [0.55, 0.76] | 0.187 | $0.00182 (all) | 19.2 s | 18 @ f15fe0c |
 
 Brackets are bootstrap 95% CIs. For reference, the 2026 study's best page recall@5 baseline is 0.46. Its setup differs from ours, so the numbers aren't directly comparable.
