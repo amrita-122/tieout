@@ -15,7 +15,9 @@ Commits were re-hashed on 2026-12-11 (trailer removal); run SHAs are pre-rewrite
 | + query rewrite / multi-query / HyDE | | | | | | | | | |
 | + rerank | | | | | | | | | |
 | + doc → page → chunk | | | | | | | | | |
-| + facts route + calculator + verifier | | | | | | | | | |
+| Stage-3 base on row-2 retrieval (structure chunks + citation ids; provisional, ADR 0022; abstained 0.453) | 0.920 | 0.380 [0.28, 0.49] | 0.228 | 0.263 | 0.378 (n=37) [0.24, 0.54] | 0.387 [0.28, 0.51] | $0.00052 (all) | 5.1 s | 19 @ 7db4f12 |
+| + facts route + calculator (on row-2 retrieval; abstained 0.120) | 0.907 | 0.407 [0.31, 0.51] | 0.244 | 0.283 | 0.676 (n=37) [0.51, 0.81] | 0.707 [0.60, 0.80] | $0.00098 (all) | 11.4 s | 20 @ 7db4f12 |
+| + claim verifier, ⚠ policy B (on row-2 retrieval; faithfulness 0.897 → 0.905; abstained 0.173) | 0.907 | 0.440 [0.33, 0.55] | 0.271 | 0.312 | 0.676 → 0.676 (n=37) [0.51, 0.81] | 0.707 [0.60, 0.80] | $0.00181 (all) | 22.8 s | 21 @ 95dc0bb |
 | + bounded agent loop | | | | | | | | | |
 
 ## Dev (n = 75)

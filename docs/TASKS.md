@@ -4,7 +4,7 @@ Live build plan. Stage order follows [ADR 0008](decisions/0008-stage-order-repor
 
 Each task is ticked only when its check passes. Anything that hits the decision gate in CLAUDE.md goes to OPEN_QUESTIONS first.
 
-**Current stage:** 3 (facts + verifier), started before the stage-2 retrieval rows finish (ADR 0022). Stage 2: ingestion done, retrieval rows paused after rows 2–3.
+**Current stage:** 2 (resume the retrieval rows, from metadata pre-filters). Stage 3 is done (2026-12-12; ADR 0022: its verifier test row is re-run on the final stage-2 retrieval config, ≈ $1.80).
 
 ## Stage 1 — Eval harness + naive baseline
 Status: **done** (2026-12-07). Row 1 is in `evals/ABLATION.md`.
@@ -88,7 +88,9 @@ Retrieval (one config toggle + one ablation row + one commit each, tuned on dev)
 **Done when:** every stage can be toggled by config, and the ablation table has one row per technique on test.
 
 ## Stage 3 — Facts + verifier
-Status: in progress (branch `stage-3-facts-verifier`, cut from stage 2; ADR 0022)
+Status: **done** (2026-12-12; branch `stage-3-facts-verifier`, cut from stage 2; ADR 0022). Test rows 19–21 in `evals/ABLATION.md`, on row-2 retrieval (provisional until stage 2 ends).
+
+Carried over: re-run the verifier test row on the final retrieval config after stage 2 (ADR 0022); the "reasoning, not from the filings" label in the evidence UI (stage 4, ADR 0027).
 
 - [x] Facts table migration (`4c1f00124a9c`, ADR 0023). XBRL companyfacts loader with rate limiting and caching (`facts/xbrl.py`, ADR 0024).
 - [x] Concept alias map, hand-maintained and tested (`facts/aliases.py`, 31 concepts / 57 tags, mirrored into `concept_aliases`).
@@ -259,6 +261,14 @@ Status: not started
 
 ## Session log
 <!-- newest first: YYYY-MM-DD — what was done — result/metric -->
+- 2026-12-12 — **Stage 3 done. Test runs (locked split, row-2 retrieval):**
+  - Run 19, stage-3 base: correct 0.387 [0.28, 0.51], numeric match 0.378 (n=37), abstained 0.453.
+  - Run 20, + facts route + calculator: correct **0.707** [0.60, 0.80], numeric match **0.676** [0.51, 0.81], abstained 0.120; $/query (all) $0.00098, p95 11.4 s.
+  - Run 21, + verifier (policy B): numeric match 0.676 before = after; faithfulness 0.897 → 0.905 (within judge noise); correct 0.707; $/query (all) $0.00181, p95 22.8 s.
+  - Done-when met: verifier row in the table; numeric match and faithfulness before/after on test; the contract rejects any unverified number without ⚠.
+  - Reading: the facts route is the win (matches dev); the verifier adds safety labels, not accuracy, at ~2× cost and latency.
+  - Hiccups: a zsh word-splitting slip in the launch script (nothing ran); a `run()` parameter shadowed the faithfulness judge and crashed the first verifier test attempt (fixed + test). Spend today after run 17: ≈ $2.50 (dev run 18 $0.38, faithfulness spot-check $0.10, test runs $2.27, crashed attempt a few cents).
+  - Next session: stage 2 retrieval rows (metadata pre-filters first); each paid run needs approval (ADR 0020). OPEN_QUESTIONS #1, #2, #7 still open.
 - 2026-12-12 — **Run 18, verifier with ⚠ policy B (dev, no faithfulness, $0.38):** ⚠ in 52/75 answers (was 66); 72 claims labelled reasoning, 51 unsupported (was 97). Correct 0.653 vs 0.693 (run 17): the policy changes only ⚠ placement, so this is generation noise (CIs overlap). Numeric match 0.885 before = after; 1 verifier abstention.
 - 2026-12-12 — ADR 0027 (verifier ⚠ policy B): uncited reasoning → status `reasoning`, no ⚠; sweep accepts numbers equal to a cited fact; parser keeps "93.86 days"/"50 basis points", reads "10-Ks" as a form. Replay on run 17: answers with ⚠ 66 → 47. User approved closing stage 3 with test runs now on row-2 retrieval.
 - 2026-12-12 — Judge calibration: 30 hand labels vs Sonnet judge, agreement 93.3%, kappa 0.90 (judge errs strict; 2 disagreements). Faithfulness judge spot-check: 21 claims hand-checked, judge strict (2 false "unsupported"), no false "supported"; $0.10. Scorer now skips a sheet-name line above the CSV header.
