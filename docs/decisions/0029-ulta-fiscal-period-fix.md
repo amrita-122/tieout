@@ -1,6 +1,6 @@
-# ADR 0029: Correct the derived fiscal_period of ULTABEAUTY_2023_10K
+# ADR 0029: ULTABEAUTY_2023_10K fiscal_period stays FY2023
 
-- **Status:** accepted
+- **Status:** accepted (amended 2026-12-12 after the dev-only check: no change)
 - **Date:** 2026-12-12
 - **Decided by:** the user (2026-12-12), OPEN_QUESTIONS #29
 
@@ -16,3 +16,8 @@ Option 1, after checking (on **dev questions only**) what FinanceBench questions
 
 ## Consequences
 The year pre-filter treats the document as fiscal 2022. If the dev questions show FinanceBench means "FY2023" in a way that conflicts, the decision is brought back to the user before any change.
+
+## Amendment (2026-12-12): the check reversed the decision
+The dev-only check found that FinanceBench's gold answers define the year explicitly: "FY2023 refers to the 12 months ended on January 28, 2023 (although the company refers to this period as its fiscal 2022)" (dev questions 00603, 00605, 00606). This is the end-year convention already used for Best Buy and Walmart. Relabelling to FY2022 would make the year pre-filter drop the gold document on all 5 dev Ulta questions. The user chose to keep **FY2023**, so no data was changed. The earlier "probably one year off" note (session log 2026-12-11) was wrong.
+
+Side note: Ulta's XBRL `DocumentFiscalYearFocus` is 2022 for this filing, so a facts lookup for "Ulta FY2023" has to resolve by period end, not by the company's own fiscal-year tag. That belongs to stage 3 and is checked separately.
