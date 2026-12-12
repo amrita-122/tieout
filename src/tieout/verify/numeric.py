@@ -40,14 +40,14 @@ _REF_BEFORE = re.compile(
 _MONTH_BEFORE = re.compile(
     r"\b(?:jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\.?\s*$", re.I
 )
-_FORM_AFTER = re.compile(r"^-?[A-Z](?![a-z])")  # 10-K, 10-Q, 8-K, S-1
+_FORM_AFTER = re.compile(r"^-?[A-Z](?:s\b|(?![a-z]))")  # 10-K, 10-Q, 8-K, S-1
 # dates (2017-01-31, 12/31/2017, 31.12.2017) are masked before numbers are read
 _DATES = re.compile(
     r"\b\d{4}-\d{1,2}-\d{1,2}\b|\b\d{1,2}/\d{1,2}/\d{2,4}\b|\b\d{1,2}\.\d{1,2}\.\d{4}\b"
 )
 _DURATION_AFTER = re.compile(
-    r"^(?:-|\s)?(?:year|yr|month|week|day|quarter|point|basis)s?\b", re.I
-)  # "3-year average", "5 days", "2 points"
+    r"^(?:-(?:year|yr|month|week|day|quarter)\b|\s(?:year|yr|month|week|quarter)s?\b)", re.I
+)  # "3-year average", "12-month period", "4 quarters"; not "45 days" or "50 basis points"
 _OPERATOR_BEFORE = re.compile(r"[×x*/÷]\s*$")  # "× 100", "/ 2" inside a shown formula
 
 
@@ -112,8 +112,8 @@ def _not_a_quantity(text: str, start: int, end: int, plain: str) -> bool:
         return True
     if _REF_BEFORE.search(before):
         return True
-    if _DURATION_AFTER.match(text[end : end + 10]):
-        return True
+    if _DURATION_AFTER.match(text[end : end + 10]) and "." not in text[start:end]:
+        return True  # whole-number durations only: "93.86 days" is a value
     if _OPERATOR_BEFORE.search(before):
         return True
     return "." not in plain and int(plain) <= 31 and bool(_MONTH_BEFORE.search(before))

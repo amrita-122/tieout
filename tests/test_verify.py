@@ -405,7 +405,7 @@ def test_dates_durations_and_formula_constants_are_never_corrected() -> None:
     ):
         st, _, corr, _ = check_numeric(claim, ["F3", "K1"] if "K1" in claim else ["F3"], ev)
         assert corr is None and st == "verified", claim
-    assert parse_numbers("The 3-year average and 5 days later, 2 points up") == []
+    assert parse_numbers("The 3-year average over 4 quarters") == []
 
 
 def test_threshold_is_flagged_not_rewritten() -> None:
@@ -427,3 +427,71 @@ def test_numeric_claim_without_amounts_is_checked_as_text() -> None:
     llm = ScriptedLLM({"_Split": [split], "_Entail": [{"verdicts": ["yes"]}]})
     v = verify("The 3-year average margin rose [C1].", "q", _evidence(), llm, "m", CostMeter())
     assert v.claims[0].kind == "narrative" and v.claims[0].status == "verified"
+
+
+def test_uncited_reasoning_is_labelled_not_warned() -> None:
+    text = "Gross margin is not meaningful for a bank. Revenue was 51.2 billion [F1]."
+    split = {
+        "claims": [
+            {
+                "quote": "Gross margin is not meaningful for a bank",
+                "kind": "narrative",
+                "refs": [],
+                "core": False,
+            },
+            {
+                "quote": "Revenue was 51.2 billion [F1]",
+                "kind": "numeric",
+                "refs": ["F1"],
+                "core": True,
+            },
+        ]
+    }
+    llm = ScriptedLLM({"_Split": [split], "_Entail": []})  # no entailment call needed
+    v = verify(text, "q", _evidence(), llm, "m", CostMeter())
+    assert v.claims[0].status == "reasoning" and not v.claims[0].warning
+    assert WARN not in v.answer and v.info["reasoning"] == 1
+
+
+def test_uncited_claim_with_a_number_still_warns() -> None:
+    split = {
+        "claims": [
+            {
+                "quote": "Margins are about 12% in the industry",
+                "kind": "narrative",
+                "refs": [],
+                "core": False,
+            }
+        ]
+    }
+    llm = ScriptedLLM({"_Split": [split], "_Entail": [{"verdicts": ["unclear"]}]})
+    v = verify("Margins are about 12% in the industry.", "q", _evidence(), llm, "m", CostMeter())
+    assert v.claims[0].status == "unsupported" and "12% ⚠" in v.answer
+
+
+def test_sweep_accepts_a_number_equal_to_a_fact_cited_in_the_sentence() -> None:
+    ev = _evidence()
+    s = sweep_numbers(
+        "Revenue was $51.2 billion (equivalent to $51,217,000,000) [F1]. "
+        "Costs were $51,217,000,000.",
+        [],
+        ev,
+    )
+    assert s.count(WARN) == 1 and s.endswith("$51,217,000,000 ⚠.")
+
+
+def test_contract_rejects_cited_reasoning() -> None:
+    with pytest.raises(ValueError):
+        Answer(
+            answer="x",
+            route="narrative",
+            claims=[Claim(text="x", kind="narrative", status="reasoning", checked_against=["C1"])],
+            citations=[Citation(id="C1", document="d", page=0)],
+        )
+
+
+def test_values_with_day_or_point_units_are_quantities() -> None:
+    got = [w.text for w in parse_numbers("DPO was 93.86 days, DSO 45 days, up 50 basis points")]
+    assert got == ["93.86", "45", "50"]
+    assert parse_numbers("a 3-year average over 4 quarters and a 12-month period") == []
+    assert parse_numbers("The excerpts do not include the FY2021 10-Ks or 10-Qs") == []

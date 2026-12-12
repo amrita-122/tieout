@@ -21,6 +21,8 @@ ClaimStatus = Literal[
     "corrected",  # numeric: mismatched, replaced by the fact value
     "unverified",  # numeric: no fact or evidence to check against (shown with ⚠)
     "unsupported",  # narrative: the cited text does not support it (shown with ⚠ or removed)
+    "reasoning",  # narrative, cites nothing, no numbers: the model's own reasoning (ADR 0027);
+    # no ⚠, shown as "reasoning, not from the filings"
     "removed",  # dropped from the final answer
 ]
 Route = Literal["narrative", "numeric", "multi_period", "multi_entity", "advice", "out_of_scope"]
@@ -77,6 +79,8 @@ class Answer(BaseModel):
     @model_validator(mode="after")
     def _numbers_carry_warnings(self) -> Answer:
         for c in self.claims:
+            if c.status == "reasoning" and (c.kind != "narrative" or c.checked_against):
+                raise ValueError(f"only uncited narrative claims can be reasoning: {c.text!r}")
             if c.kind != "narrative" and c.status in ("unverified",) and not c.warning:
                 raise ValueError(f"unverified number without ⚠: {c.text!r}")
             if c.status == "unsupported" and not c.warning:

@@ -279,8 +279,21 @@ def entail(
     ]
 
 
-def sweep_numbers(text: str, covered: list[str]) -> str:
-    """Put ⚠ after every number not inside a covered (verified/corrected) quote."""
+_REF = re.compile(r"\[([FK]\d+)\]")
+
+
+def _sentence(text: str, start: int, end: int) -> str:
+    a = max(text.rfind(". ", 0, start), text.rfind("\n", 0, start)) + 1
+    ends = [i for i in (text.find(". ", end), text.find("\n", end)) if i >= 0]
+    return text[a : min(ends) + 1 if ends else len(text)]
+
+
+def sweep_numbers(text: str, covered: list[str], ev: Evidence | None = None) -> str:
+    """Put ⚠ after every number not inside a covered (verified/corrected) quote.
+
+    A number that equals a fact or calculation cited in the same sentence is checked
+    here and needs no ⚠ ("$1,615.9 million (equivalent to $1,615,900,000) [F1]").
+    """
     spans = []
     for q in covered:
         start = text.find(q)
@@ -291,6 +304,10 @@ def sweep_numbers(text: str, covered: list[str]) -> str:
     for w in parse_numbers(text):
         if any(a <= w.start and w.end <= b for a, b in spans):
             continue
+        if ev is not None:
+            cited = _REF.findall(_sentence(text, w.start, w.end))
+            if any(matches(w, v, allow_unit_scales=False) for _, v in ev.numbers(cited)):
+                continue
         tail = text[w.end : w.end + 3]
         if WARN in tail:
             continue
@@ -327,6 +344,11 @@ def verify(
         kind = sc.kind
         if kind != "narrative" and not parse_numbers(sc.quote):
             kind = "narrative"  # no amount left (dates, durations skipped): check as text
+        if kind == "narrative" and not refs and not parse_numbers(sc.quote):
+            # cites nothing and states no amount: the model's own reasoning, which no
+            # excerpt can confirm (ADR 0027). No ⚠; labelled, not entailment-checked.
+            claims.append(Claim(text=sc.quote, kind="narrative", status="reasoning", note=note))
+            continue
         if kind == "narrative":
             narrative.append((len(claims), sc.quote, refs))
             claims.append(
@@ -375,7 +397,7 @@ def verify(
             covered.append(c.text)
         elif c.warning:
             rendered = rendered.replace(c.text, f"{c.text} {WARN}", 1)
-    rendered = sweep_numbers(rendered, covered)
+    rendered = sweep_numbers(rendered, covered, ev)
     core = claims[core_idx] if core_idx is not None else None
     # The core claim fails when its number cannot be checked at all, or when the
     # excerpts contradict it ("no"). "unclear" keeps the answer, with ⚠.
@@ -394,6 +416,7 @@ def verify(
             "corrected": sum(c.status == "corrected" for c in claims),
             "unverified": sum(c.status == "unverified" for c in claims),
             "unsupported": sum(c.status == "unsupported" for c in claims),
+            "reasoning": sum(c.status == "reasoning" for c in claims),
             "bad_citations": bad,
         },
     )
