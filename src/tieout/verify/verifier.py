@@ -31,6 +31,7 @@ from tieout.verify.contract import CalcRef, Citation, Claim, FactRef
 from tieout.verify.numeric import Written, matches, parse_numbers, rewrite, significant_digits
 
 WARN = "⚠"
+MAX_CLAIMS = 12  # caps live in code, not the schema: a schema cap makes the SDK raise
 
 SPLIT_SYSTEM = """You split an answer about company filings into atomic claims.
 
@@ -58,7 +59,7 @@ class _SplitClaim(BaseModel):
 
 
 class _Split(BaseModel):
-    claims: list[_SplitClaim] = Field(default_factory=list, max_length=12)
+    claims: list[_SplitClaim] = Field(default_factory=list)
 
 
 class _Entail(BaseModel):
@@ -225,7 +226,7 @@ def split_claims(
         max_tokens=2048,
     )
     meter.add("verify_split", resp.usage)
-    return out.claims if out else []
+    return out.claims[:MAX_CLAIMS] if out else []
 
 
 def entail(

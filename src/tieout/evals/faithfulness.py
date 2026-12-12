@@ -32,7 +32,7 @@ class _FaithClaim(BaseModel):
 
 
 class _Faith(BaseModel):
-    claims: list[_FaithClaim] = Field(default_factory=list, max_length=20)
+    claims: list[_FaithClaim] = Field(default_factory=list)
 
 
 def context_text(retrieved: list[dict[str, Any]] | list[Any], info: dict[str, Any]) -> str:

@@ -361,3 +361,35 @@ def test_entailment_sees_facts_and_calculations() -> None:
     llm = ScriptedLLM({"_Split": [split], "_Entail": [{"verdicts": ["yes"]}]})
     v = verify("Revenue grew [F1][K1].", "q", ev, llm, "m", CostMeter())
     assert v.claims[0].status == "verified"
+
+
+def test_schema_violation_is_a_parse_failure_not_a_crash() -> None:
+    from pydantic import ValidationError
+
+    from tieout.llm.anthropic_provider import AnthropicProvider
+
+    class Messages:
+        def parse(self, **kw: Any) -> Any:
+            Plan.model_validate({"route": "nonsense"})  # raises ValidationError
+
+    class Client:
+        messages = Messages()
+
+    out, resp = AnthropicProvider(client=Client()).parse(  # type: ignore[arg-type]
+        model="claude-haiku-5-5", system="s", user="u", schema=Plan
+    )
+    assert out is None and resp.stop_reason == "schema_violation"
+    with pytest.raises(ValidationError):
+        Plan.model_validate({"route": "nonsense"})
+
+
+def test_too_many_facts_falls_back() -> None:
+    facts = [
+        FactRequest(name=f"f{i}", entity="Nike", concept="Revenue", period=f"FY{2010 + i}")
+        for i in range(13)
+    ]
+    with pytest.raises(PlanError):
+        validate(Plan(route="multi_period", facts=facts))
+    assert len(validate(Plan(route="multi_period", facts=facts[:9])).facts) == 9
+    many = Plan(route="narrative", sub_questions=[str(i) for i in range(7)])
+    assert len(validate(many).sub_questions) == 4

@@ -28,6 +28,7 @@ REFUSAL = (
 )
 OUT_OF_SCOPE = "That question is outside what the filings in this system cover."
 
+MAX_FACTS = 12  # caps live in code, not the schema: a schema cap makes the SDK raise
 _NAME = re.compile(r"^[a-z][a-z0-9_]{0,40}$")
 
 
@@ -41,11 +42,11 @@ class FactRequest(BaseModel):
 
 class Plan(BaseModel):
     route: Route
-    facts: list[FactRequest] = Field(default_factory=list, max_length=8)
+    facts: list[FactRequest] = Field(default_factory=list)
     calculation: str | None = Field(
         default=None, description="arithmetic over the fact names, e.g. (a - b) / b * 100"
     )
-    sub_questions: list[str] = Field(default_factory=list, max_length=4)
+    sub_questions: list[str] = Field(default_factory=list)
 
 
 def _concept_list() -> str:
@@ -77,6 +78,9 @@ class PlanError(ValueError):
 
 
 def validate(plan: Plan) -> Plan:
+    if len(plan.facts) > MAX_FACTS:
+        raise PlanError(f"too many facts: {len(plan.facts)} > {MAX_FACTS}")
+    plan.sub_questions = plan.sub_questions[:4]
     names = [f.name for f in plan.facts]
     for n in names:
         if not _NAME.match(n):

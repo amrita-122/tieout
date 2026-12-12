@@ -16,7 +16,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel
 
 from tieout.llm.base import CostMeter, LLMProvider
 
@@ -50,7 +50,7 @@ class _Rewrite(BaseModel):
 
 
 class _Queries(BaseModel):
-    queries: list[str] = Field(max_length=4)
+    queries: list[str]
 
 
 class _Hyde(BaseModel):

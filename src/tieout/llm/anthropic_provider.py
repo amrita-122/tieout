@@ -6,6 +6,7 @@ import time
 from typing import Any
 
 import anthropic
+from pydantic import ValidationError
 
 from tieout.config import get_settings
 from tieout.llm.base import LLMResponse, T, Usage
@@ -84,9 +85,18 @@ class AnthropicProvider:
         effort: str | None = None,
     ) -> tuple[T | None, LLMResponse]:
         t0 = time.perf_counter()
-        resp = self.client.messages.parse(
-            output_format=schema, **self._kwargs(model, system, user, max_tokens, effort)
-        )
+        try:
+            resp = self.client.messages.parse(
+                output_format=schema, **self._kwargs(model, system, user, max_tokens, effort)
+            )
+        except ValidationError:
+            # Output that breaks the schema is a parse failure (callers fall back), not a
+            # crash. The SDK drops the response here, so its tokens are not metered.
+            return None, LLMResponse(
+                text="",
+                usage=Usage(model=model, latency_s=time.perf_counter() - t0),
+                stop_reason="schema_violation",
+            )
         usage = self._usage(model, resp, time.perf_counter() - t0)
         parsed = resp.parsed_output if resp.stop_reason != "refusal" else None
         return parsed, LLMResponse(text=self._text(resp), usage=usage, stop_reason=resp.stop_reason)
