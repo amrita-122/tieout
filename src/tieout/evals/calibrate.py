@@ -83,13 +83,18 @@ def score() -> dict[str, Any]:
     key = json.loads(KEY.read_text())
     pairs: list[tuple[str, str]] = []  # (human, judge)
     missing = 0
-    with SHEET.open() as f:
-        for r in csv.DictReader(f):
-            label = (r["label"] or "").strip().lower()
-            if label not in LABELS:
-                missing += 1
-                continue
-            pairs.append((label, key[f"{r['run']}:{r['id']}"]))
+    with SHEET.open(newline="", encoding="utf-8-sig") as f:
+        lines = f.read().splitlines(keepends=True)
+    while lines and not lines[0].startswith("n,"):
+        lines.pop(0)  # spreadsheet apps may add a sheet-name line above the header
+    if not lines:
+        raise SystemExit(f"{SHEET}: header row not found")
+    for r in csv.DictReader(lines):
+        label = (r["label"] or "").strip().lower()
+        if label not in LABELS:
+            missing += 1
+            continue
+        pairs.append((label, key[f"{r['run']}:{r['id']}"]))
     if not pairs:
         raise SystemExit("no labels yet: fill the `label` column (correct/incorrect/abstained)")
     agree = sum(a == b for a, b in pairs) / len(pairs)

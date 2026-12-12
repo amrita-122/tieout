@@ -111,10 +111,10 @@ Status: in progress (branch `stage-3-facts-verifier`, cut from stage 2; ADR 0022
   - [x] citation check
   - [x] abstain rule
 - [x] Structured output contract (Pydantic, `verify/contract.py`; rejects an unverified number without ⚠).
-- [ ] Judge calibration:
-  - [ ] the user hand-labels 30 answers — sheet ready: `evals/judge_calibration/labels.csv` (blind, dev only; fill `label`, then `uv run python -m tieout.evals.calibrate score`)
-  - [ ] report the agreement rate
-- [ ] Measure verifier cost/latency; batch claims if needed (OPEN_QUESTIONS #5).
+- [x] Judge calibration (`evals/judge_calibration/RESULTS.md`):
+  - [x] the user hand-labels 30 answers
+  - [x] report the agreement rate: 93.3%, kappa 0.90 (90.0% if #25 is read by its note); faithfulness judge spot-checked (errs strict)
+- [x] Measure verifier cost/latency (run 17): ≈ $0.064 per 75 q (split + batched entailment, one call each), p95 10.5 → 18.1 s. Already batched.
 
 **Done when:** the verifier row is in the ablation table; numeric match and faithfulness are reported before and after the verifier on test; no unverified number is shown without ⚠.
 
@@ -259,6 +259,7 @@ Status: not started
 
 ## Session log
 <!-- newest first: YYYY-MM-DD — what was done — result/metric -->
+- 2026-12-12 — Judge calibration: 30 hand labels vs Sonnet judge, agreement 93.3%, kappa 0.90 (judge errs strict; 2 disagreements). Faithfulness judge spot-check: 21 claims hand-checked, judge strict (2 false "unsupported"), no false "supported"; $0.10. Scorer now skips a sheet-name line above the CSV header.
 - 2026-12-12 — **Run 17, verifier fixed (dev):** no damage (0 corrections, 0 abstentions), correct 0.693 vs 0.707 without it (noise), numeric match 0.885 before = after, faithfulness 0.904 → 0.907. Cost: $/query (all) $0.00182 vs $0.00095; p95 18.1 s vs 10.5 s. **⚠ in 66/75 answers**: 97 claims unsupported, 87 "unclear"; 69 of them cite nothing (the model's reasoning, remarks about the excerpts), so they can't be checked.
 - 2026-12-12 — **Run 16, + claim verifier (dev):** no gain. Numeric match 0.885 before and after; faithfulness 0.891 (draft) → 0.873 (final); correct 0.653 vs run 15's 0.707 (within noise); abstained 0.227 (4 verifier abstentions); $/query (all) doubles to $0.00188; p95 10.5 → 25.0 s. Verifier cost itself ≈ $0.062/75 q (split $0.048, entail $0.014).
   - **Bug found:** 10 of 11 "corrections" damaged correct answers: dates (12/31/2017, 2017-01-31), durations ("3-year") and formula constants ("× 100") were read as amounts and rewritten to fact values. ⚠ appeared in 57/75 answers. Fixed: dates masked, durations and formula constants skipped, corrections only for the same kind of quantity within 2× of the target, amount-free numeric claims checked as text. Offline replay on run 16's stored claims: 0 damaging corrections remain. Rerun needs approval (≈ $1.75).

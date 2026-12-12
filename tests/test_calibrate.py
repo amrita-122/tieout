@@ -86,3 +86,17 @@ def test_faithfulness_context_and_score() -> None:
 
     score, n, _ = faithfulness(LLM(), "m", "answer", ctx)  # type: ignore[arg-type]
     assert (score, n) == (0.5, 2)
+
+
+def test_score_skips_a_sheet_name_line(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    sheet, key, res = tmp_path / "labels.csv", tmp_path / "key.json", tmp_path / "R.md"
+    sheet.write_text(
+        "labels\r\nn,run,id,question,gold_answer,candidate_answer,label,note\r\n"
+        "1,r,a,q,g,c,Correct,\r\n2,r,b,q,g,c,abstained,\r\n"
+    )
+    key.write_text(json.dumps({"r:a": "correct", "r:b": "incorrect"}))
+    monkeypatch.setattr(calibrate, "SHEET", sheet)
+    monkeypatch.setattr(calibrate, "KEY", key)
+    monkeypatch.setattr(calibrate, "RESULTS", res)
+    out = calibrate.score()
+    assert out["n"] == 2 and out["agreement"] == 0.5
