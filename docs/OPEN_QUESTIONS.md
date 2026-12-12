@@ -5,25 +5,15 @@ Format: the problem, the options, Claude's recommendation, the stage where it bl
 
 ## Open
 
-### 1. Semantic cache false hits (blocks stage 5)
-"Gross margin" and "operating margin" questions embed close together, so a similarity-threshold cache could serve the wrong answer. The entity/period/ACL key in the brief does not catch this.
-- **Recommendation:**
-  - Start with an exact cache keyed on the normalized query (plus entity, period, acl_scope and index_version).
-  - Add the semantic layer only behind a high threshold.
-  - Report its false-hit rate on a probe set.
-
-### 2. Risk factors in 10-Qs (blocks stage 4)
-Most 10-Qs only say "no material changes to risk factors", so risk-factor diffs are effectively a 10-K feature.
-- **Recommendation:**
-  - Scope the risk-factor eval to 10-K → 10-K.
-  - For 10-Qs, show only any explicit updates they contain.
-  - State this in the README.
-
-### 7. pgvector version on RDS (stage 8)
-Iterative index scans, used for filtered top-k, need pgvector 0.8 or later.
-- **Recommendation:** pin pgvector ≥ 0.8 locally and confirm RDS support before stage 8. Fallback: raise `ef_search` / over-fetch k.
+None right now.
 
 ## Resolved
+- **Semantic cache** → exact normalized-query cache keyed on query + entity + period + acl_scope + index_version; no semantic layer for now. Decided 2026-12-12, [ADR 0031](decisions/0031-exact-query-cache.md).
+- **Risk factors in 10-Qs** → risk-factor diffs and their eval cover 10-K → 10-K only; 10-Qs keep numeric diffs. Decided 2026-12-12, [ADR 0032](decisions/0032-risk-factors-10k-only.md).
+- **pgvector on RDS** → pgvector ≥ 0.8 locally; confirm RDS support before stage 8; fallback higher ef_search / over-fetch. Decided 2026-12-12, [ADR 0033](decisions/0033-pgvector-version-on-rds.md).
+- **Stage-2 spend** → one batch, $10 hard cap. Decided 2026-12-12, [ADR 0028](decisions/0028-stage-2-batch-spend.md).
+- **Ulta fiscal-year label** → keep FY2023 (the dev-only check showed FinanceBench uses the end-year convention; no change). Decided 2026-12-12, [ADR 0029](decisions/0029-ulta-fiscal-period-fix.md).
+- **Stage-2 ablation method** → 5 transforms on dev, best on test; stack only dev winners; retrieval-only k tuning; both rerankers. Decided 2026-12-12, [ADR 0030](decisions/0030-stage-2-ablation-method.md).
 - **Verifier ⚠ policy** → B: ⚠ on numbers and cited claims; uncited reasoning labelled `reasoning`; sweep accepts numbers equal to a cited fact. Decided 2026-12-12, [ADR 0027](decisions/0027-verifier-warning-policy.md).
 - **Stage-3 close** → run base, facts route and verifier rows on test now on row-2 retrieval (≈ $3.80, faithfulness on the verifier row); rerun the verifier row on the final retrieval config after stage 2. Decided 2026-12-12.
 - **Faithfulness** → eval-side Sonnet claim judge; plus `numeric_match_before_verifier`, `usd_per_query_all`. Decided 2026-12-12, [ADR 0025](decisions/0025-faithfulness-metric.md).
