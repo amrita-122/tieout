@@ -261,6 +261,7 @@ Status: not started
 
 ## Session log
 <!-- newest first: YYYY-MM-DD — what was done — result/metric -->
+- 2026-12-12 — README rewritten as a current-state README (user approved; the final README stays a stage-8 task): architecture diagram with built/planned status, the question-answering flow, test results so far, ingestion/retrieval/facts/verifier summaries, eval discipline, local setup, roadmap and an early "where it still fails" section. No code or eval changes.
 - 2026-12-12 — **Stage 3 done. Test runs (locked split, row-2 retrieval):**
   - Run 19, stage-3 base: correct 0.387 [0.28, 0.51], numeric match 0.378 (n=37), abstained 0.453.
   - Run 20, + facts route + calculator: correct **0.707** [0.60, 0.80], numeric match **0.676** [0.51, 0.81], abstained 0.120; $/query (all) $0.00098, p95 11.4 s.
