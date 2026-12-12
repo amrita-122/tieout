@@ -259,6 +259,7 @@ Status: not started
 
 ## Session log
 <!-- newest first: YYYY-MM-DD — what was done — result/metric -->
+- 2026-12-11 — Faithfulness (OPEN_QUESTIONS #20 option A) implemented behind `judge.faithfulness: true`, off in every config until approved; scores draft and final answer against the context the pipeline showed. **Stopped here:** the rest of stage 3 waits on OPEN_QUESTIONS #5, #20, #21, the 30 hand labels, and the test-split run after stage 2 (ADR 0022). 159 tests pass.
 - 2026-12-11 — **Document metadata backfill** from the cached companyfacts (no new SEC requests, `facts/backfill.py`): 71/72 10-K/10-Q docs now have accession, filed date and period end, each written only when exactly one filing matches and its fiscal period end date appears on the document's cover page. 38,199 facts linked to their document. Existing values never overwritten.
   - **Finding:** ULTABEAUTY_2023_10K's own FinanceBench link is the 10-K filed in 2023 (Ulta's fiscal 2022, ended Jan 2023), so its `fiscal_period` "FY2023" (from the file name) is probably one year off. Left unchanged and reported; it matters for the year pre-filter and fact lookups on Ulta questions.
   - 8-Ks and earnings releases (12 docs) skipped: no XBRL fiscal tags to match.
