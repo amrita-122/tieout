@@ -144,8 +144,12 @@ def aggregate(rows: list[dict[str, Any]], meter: CostMeter) -> dict[str, Any]:
     return out
 
 
-def run(config_path: Path, split: str, limit: int | None, workers: int) -> dict[str, Any]:
+def run(
+    config_path: Path, split: str, limit: int | None, workers: int, faithfulness: bool = True
+) -> dict[str, Any]:
     cfg = yaml.safe_load(config_path.read_text())
+    if not faithfulness and cfg.get("judge", {}).get("faithfulness"):
+        cfg["judge"]["faithfulness"] = False  # --no-faithfulness; the logged config shows it
     settings = get_settings()
     meter = CostMeter()
     if cfg["pipeline"] not in PIPELINES:
@@ -265,10 +269,13 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("--split", choices=["dev", "test"], required=True)
     p.add_argument("--limit", type=int, default=None, help="first N questions (smoke tests)")
     p.add_argument("--workers", type=int, default=6)
+    p.add_argument(
+        "--no-faithfulness", action="store_true", help="skip the Sonnet faithfulness judge"
+    )
     a = p.parse_args(argv)
     if a.split == "test" and a.limit:
         sys.exit("test runs are full runs only")
-    rec = run(a.config, a.split, a.limit, a.workers)
+    rec = run(a.config, a.split, a.limit, a.workers, not a.no_faithfulness)
     m = rec["metrics"]
     show = [
         "n",
