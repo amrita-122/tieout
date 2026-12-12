@@ -3,6 +3,7 @@
 from collections.abc import Iterator
 
 import pytest
+from sqlalchemy import text
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
 
@@ -174,3 +175,10 @@ def test_bm25_respects_prefilters(session: Session, corpus: dict[str, int]) -> N
 def test_fts_matches_context_header(session: Session, corpus: dict[str, int]) -> None:
     hits = fts_search(session, "liquidity item", index_version=IV)
     assert "capital expenditures rose" in [h.content for h in hits]  # header-only words (ADR 0021)
+
+
+def test_iterative_scan_on_without_filters(session: Session, corpus: dict[str, int]) -> None:
+    # index_version is always a filter (one shared HNSW index), so iterative scan must be on
+    # even when no metadata pre-filter is active.
+    dense_search(session, _vec(0), index_version=IV, k=5, filters=None)
+    assert session.execute(text("SHOW hnsw.iterative_scan")).scalar() == "strict_order"

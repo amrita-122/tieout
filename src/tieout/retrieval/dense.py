@@ -126,9 +126,10 @@ def dense_search(
     filters: Filters | None = None,
 ) -> list[Retrieved]:
     s.execute(text(f"SET LOCAL hnsw.ef_search = {int(ef_search)}"))
-    if filters is not None and filters.active:
-        # pgvector >= 0.8: keep scanning the HNSW index until k rows pass the filters.
-        s.execute(text("SET LOCAL hnsw.iterative_scan = strict_order"))
+    # pgvector >= 0.8: keep scanning the HNSW index until k rows pass the filters. Always on:
+    # every query filters on index_version (all versions share one HNSW index), so without
+    # it top-50 over struct-v1 returned ~42 rows at 0.84 recall vs exact search.
+    s.execute(text("SET LOCAL hnsw.iterative_scan = strict_order"))
     dist = ChunkRow.embedding.cosine_distance(query_vec)
     q = base_select((1.0 - dist).label("sim"))
     q = apply_filters(q, index_version=index_version, acl_scopes=acl_scopes, f=filters)
