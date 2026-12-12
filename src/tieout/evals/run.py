@@ -33,9 +33,15 @@ from tieout.llm.anthropic_provider import AnthropicProvider
 from tieout.llm.base import CostMeter
 from tieout.pipelines.naive import NaivePipeline
 from tieout.pipelines.rag import RagPipeline
+from tieout.pipelines.verified import VerifiedPipeline
 
 KS = (1, 3, 5)
-PIPELINES: dict[str, Any] = {"naive": NaivePipeline, "rag": RagPipeline}
+PIPELINES: dict[str, Any] = {
+    "naive": NaivePipeline,
+    "rag": RagPipeline,
+    "verified": VerifiedPipeline,
+}
+DRAFT_KEY = "numeric_match_draft"  # same metric on the pre-verifier draft (stage 3)
 
 
 def build_index(cfg: dict[str, Any], meter: CostMeter) -> dict[str, int]:
@@ -85,7 +91,8 @@ def score_question(q: Question, answer: str, pages: list[M.Page]) -> dict[str, A
 def aggregate(rows: list[dict[str, Any]], meter: CostMeter) -> dict[str, Any]:
     n = len(rows)
     out: dict[str, Any] = {"n": n}
-    keys = [k for k in rows[0]["scores"] if k not in ("numeric_applicable", "numeric_match")]
+    skip = ("numeric_applicable", "numeric_match", DRAFT_KEY)
+    keys = [k for k in rows[0]["scores"] if k not in skip]
     for k in keys:
         vals = [r["scores"][k] for r in rows]
         out[k] = sum(vals) / n
@@ -96,6 +103,14 @@ def aggregate(rows: list[dict[str, Any]], meter: CostMeter) -> dict[str, Any]:
     out["numeric_n"] = len(num)
     out["numeric_match"] = sum(num) / len(num) if num else None
     out["numeric_match_ci95"] = M.bootstrap_ci([float(x) for x in num]) if num else None
+    draft = [
+        r["scores"][DRAFT_KEY]
+        for r in rows
+        if r["scores"]["numeric_applicable"] and r["scores"].get(DRAFT_KEY) is not None
+    ]
+    if draft:  # numeric match before the verifier, from the same run
+        out["numeric_match_before_verifier"] = sum(draft) / len(draft)
+        out["numeric_match_before_verifier_n"] = len(draft)
 
     verdicts = [r["verdict"] for r in rows]
     judged = [v for v in verdicts if v is not None]
@@ -109,6 +124,9 @@ def aggregate(rows: list[dict[str, Any]], meter: CostMeter) -> dict[str, Any]:
     out["latency_p95_s"] = M.percentile(lat, 95)
     per_q_stages = ("embed_query", "generate")
     out["usd_per_query"] = sum(meter.total_usd(s) for s in per_q_stages) / n
+    # every pipeline-side call (route, verifier, transforms too); judge and index excluded
+    pipeline_stages = [s for s in meter.by_stage if s not in ("judge", "embed_index")]
+    out["usd_per_query_all"] = sum(meter.total_usd(s) for s in pipeline_stages) / n
     out["usd_judge_total"] = meter.total_usd("judge")
     out["usd_index_build"] = meter.total_usd("embed_index")
     out["usd_total"] = meter.total_usd()
@@ -143,6 +161,9 @@ def run(config_path: Path, split: str, limit: int | None, workers: int) -> dict[
             llm, jc["model"], q.question, q.answer, q.justification, res.answer, jc.get("effort")
         )
         meter.add("judge", ju)
+        scores = score_question(q, res.answer, pages)
+        if "draft" in res.info and scores["numeric_applicable"]:
+            scores[DRAFT_KEY] = M.numeric_match(res.info["draft"], q.answer)
         return {
             "id": q.id,
             "question_type": q.question_type,
@@ -152,7 +173,7 @@ def run(config_path: Path, split: str, limit: int | None, workers: int) -> dict[
             "refused": res.refused,
             "retrieved": [asdict(c) | {"content": c.content[:300]} for c in res.retrieved],
             "gold_pages": [[e.doc_name, e.page] for e in q.evidence],
-            "scores": score_question(q, res.answer, pages),
+            "scores": scores,
             "verdict": verdict.verdict if verdict else None,
             "verdict_reason": verdict.reason if verdict else None,
             "latency_s": res.latency_s,
@@ -235,10 +256,12 @@ def main(argv: list[str] | None = None) -> None:
         "ndcg@5",
         "numeric_n",
         "numeric_match",
+        "numeric_match_before_verifier",
         "correct",
         "correct_ci95",
         "abstained",
         "usd_per_query",
+        "usd_per_query_all",
         "usd_total",
         "latency_p50_s",
         "latency_p95_s",
@@ -246,7 +269,8 @@ def main(argv: list[str] | None = None) -> None:
     ]
     print(
         json.dumps(
-            {"run_id": rec["run_id"], "git_sha": rec["git_sha"]} | {k: m[k] for k in show}, indent=2
+            {"run_id": rec["run_id"], "git_sha": rec["git_sha"]} | {k: m.get(k) for k in show},
+            indent=2,
         )
     )
 

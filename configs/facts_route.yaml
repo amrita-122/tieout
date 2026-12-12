@@ -1,0 +1,31 @@
+# Stage-3 row: + facts route + calculator (router on: numeric questions get get_fact
+# values and code-computed calculations in the prompt). Verifier off. On row-2 retrieval.
+name: facts-route
+pipeline: verified
+index_version: struct-v1
+index:
+  builder: structured
+  parser: docling
+  size: 384
+  table_tokens: 400
+  context_headers: true
+  parent_child: false
+retrieval:
+  mode: dense
+  k: 5
+context:
+  budget_tokens: 6000
+  order: rank            # same order as row 2's plain prompt
+generation:
+  model: claude-haiku-5-5
+  max_tokens: 4096
+  context_headers: true
+router:
+  enabled: true
+  model: claude-haiku-5-5
+verifier:
+  enabled: false
+facts:
+  policy: original        # value as first reported
+judge:
+  model: claude-sonnet-5-5

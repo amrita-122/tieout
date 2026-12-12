@@ -98,21 +98,21 @@ Status: in progress (branch `stage-3-facts-verifier`, cut from stage 2; ADR 0022
   - [x] non-calendar fiscal years
 - [x] `get_fact` tool returning value + provenance, or not_found (`facts/tools.py`).
 - [x] `calculator` tool (Python, no LLM math) returning the result + the formula used (`facts/tools.py`).
-- [ ] Router:
+- [x] Router (`pipelines/router.py`; one Haiku call → validated plan; code-only tests; dev row pending OQ #21):
   - narrative → retrieval
   - numeric → facts + calculator
   - multi-period/multi-entity → decompose
   - advice → refuse
   - out of scope → abstain
-- [ ] Claim verifier:
-  - [ ] atomic claim split
-  - [ ] numeric/comparative recompute with tolerance
-  - [ ] narrative entailment judge
-  - [ ] citation check
-  - [ ] abstain rule
-- [ ] Structured output contract (Pydantic).
+- [x] Claim verifier (`verify/verifier.py`, `verify/numeric.py`; offline tests; dev row pending OQ #21):
+  - [x] atomic claim split
+  - [x] numeric/comparative recompute with tolerance
+  - [x] narrative entailment judge (batched per answer; model pending OQ #5)
+  - [x] citation check
+  - [x] abstain rule
+- [x] Structured output contract (Pydantic, `verify/contract.py`; rejects an unverified number without ⚠).
 - [ ] Judge calibration:
-  - [ ] the user hand-labels 30 answers
+  - [ ] the user hand-labels 30 answers — sheet ready: `evals/judge_calibration/labels.csv` (blind, dev only; fill `label`, then `uv run python -m tieout.evals.calibrate score`)
   - [ ] report the agreement rate
 - [ ] Measure verifier cost/latency; batch claims if needed (OPEN_QUESTIONS #5).
 
@@ -259,6 +259,12 @@ Status: not started
 
 ## Session log
 <!-- newest first: YYYY-MM-DD — what was done — result/metric -->
+- 2026-12-11 — **Router, verifier, output contract, stage-3 pipeline** (code + offline tests; no paid runs):
+  - `pipelines/verified.py`: route → `get_fact` + calculator (F#/K# ids in a `<facts>` block) → row-2 retrieval with citation ids → draft → verifier (split, numeric recompute, batched entailment, citation check, final ⚠ sweep) → 1 retry → abstain with what was searched. Returns a validated `Answer`.
+  - Offline end-to-end tests on the real DB (scripted LLM, stored vectors): a wrong draft "$50.0 billion" for Nike FY2023 is corrected to "$51.2 billion [F1]" from XBRL; advice is refused without retrieval; an uncheckable core claim retries once, then abstains. 147 tests pass.
+  - Configs for three cumulative dev rows (`verified_base`, `facts_route`, `facts_verifier`); waiting on OPEN_QUESTIONS #5, #20, #21. Harness now also reports `numeric_match_before_verifier` and `usd_per_query_all` (flagged in #20).
+  - Judge calibration sheet prepared: 30 dev answers, one per question, 10 per judge verdict, blind (key gitignored).
+  - Implementation choices: numbers matching a cited excerpt count as verified (noted on the claim); a number that cites a fact but disagrees is corrected to the fact; numbers never claimed get ⚠ by the sweep; non-exact claim quotes never cover numbers; abstain only when the core claim is unsupported/unverified after the retry.
 - 2026-12-11 — **Facts tools:** alias map, period normalization, `get_fact`, `calculator`. 124 tests pass.
   - Spot checks: 16/16 known values right, including Nike FY2023 (Jun–May) $51,217M, Best Buy FY2023 (ends 2023-01-28) $46,298M, Foot Locker FY2022 (ends Jan 2023) $8,759M, Pfizer Q2 2023 3-month $12,734M vs 6-month $31,015M.
   - FY2022 coverage over 32 companies: Revenue, NetIncome, TotalAssets, OperatingCashFlow, EPSDiluted 32/32; OperatingIncome 26; CapEx 29; CostOfRevenue 25; Inventory 22→25 with added aliases; LongTermDebt 23; GrossProfit 16 (many filers don't report a gross-profit line). Banks have no current assets/COGS.

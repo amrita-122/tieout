@@ -91,17 +91,19 @@ def test_parent_child_bbox_and_render_path(session: Session) -> None:
 
 
 def test_concept_alias_unique_per_source(session: Session) -> None:
-    session.add(ConceptAliasRow(canonical="Revenue", alias="us-gaap:Revenues", source="xbrl"))
-    session.add(ConceptAliasRow(canonical="Revenue", alias="us-gaap:Revenues", source="fir"))
+    # TEST-prefixed aliases, so the real alias map synced into the DB does not collide
+    alias = "test-gaap:Revenues"
+    session.add(ConceptAliasRow(canonical="TEST-Revenue", alias=alias, source="xbrl"))
+    session.add(ConceptAliasRow(canonical="TEST-Revenue", alias=alias, source="fir"))
     session.flush()
     assert (
         len(
             session.scalars(
-                select(ConceptAliasRow).where(ConceptAliasRow.canonical == "Revenue")
+                select(ConceptAliasRow).where(ConceptAliasRow.canonical == "TEST-Revenue")
             ).all()
         )
         == 2
     )
-    session.add(ConceptAliasRow(canonical="Sales", alias="us-gaap:Revenues", source="xbrl"))
+    session.add(ConceptAliasRow(canonical="TEST-Sales", alias=alias, source="xbrl"))
     with pytest.raises(IntegrityError):
         session.flush()

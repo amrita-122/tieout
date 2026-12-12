@@ -1,0 +1,181 @@
+n,run,id,question,gold_answer,candidate_answer,label,note
+1,run_2_naive_dev,financebench_id_02419,"As of Q2'2023, is Pfizer spinning off any large business segments?","Yes, it's spinning off Upjohn.","**No.** The excerpts don't show Pfizer spinning off any large business segment as of Q2 2023.
+
+- **Upjohn:** The Q2 2023 10-Q says Pfizer expects about $700 million in costs ""in connection with separating Upjohn,"" with about 90% incurred through Q2 2023. Other excerpts say the Upjohn spin-off was completed on November 16, 2020, when it combined with Mylan to form Viatris. The 2023 costs therefore appear to be residual separation costs from that completed transaction, not a new spin-off.
+- **Alexion gene therapy deal:** Pfizer agreed in July 2023 to sell and license its early-stage rare disease gene therapy assets to Alexion (AstraZeneca) for up to $1 billion plus royalties. This is a divestiture of assets, not a spin-off.
+- **Business Innovation segment:** This segment (PC1 and Pfizer Ignite) is an internal operating segment, not a separation.",,
+2,run_2_naive_dev,financebench_id_00206,"Are JPM's gross margins historically consistent (not fluctuating more than roughly 2% each year)? If gross margins are not a relevant metric for a company like this, then please state that and explain why.","Since JPM is a financial institution, gross margin is not a relevant metric.","**Answer:** Gross margin is not a meaningful metric for JPMorgan, and the excerpts do not report it, so I cannot say whether it has been consistent.
+
+Gross margin compares revenue with cost of goods sold (COGS). JPMorgan is a bank, so it does not report COGS or gross profit. Its main sources of revenue are net interest income and noninterest revenue, and its main costs are noninterest expenses, provision for credit losses, and funding costs embedded in interest expense. The excerpts discuss these items instead, such as net interest income excluding Markets, adjusted expense, net charge-off rates, and return on equity. Gross margin would not capture how the bank's economics work.",,
+3,run_5_struct_dev,financebench_id_00669,"What drove gross margin change as of FY2022 for JnJ? If gross margin is not a useful metric for a company like this, then please state that and explain why.","For FY22, JnJ had changes in gross margin due to: One-time COVID-19 vaccine manufacturing exit related costs, Currency impacts in the Pharmaceutical segment, Commodity inflation in the MedTech and Consumer Health segments, partially offset by Supply chain benefits in the Consumer Health segment.","**Answer: The excerpts don't contain enough information to determine what drove J&J's FY2022 gross margin change.** They include no cost of products sold, no gross profit, and no gross margin figures for FY2021 or FY2022.
+
+The only FY2022 items in the excerpts are segment-level special charges from Note 17 of the 10-K:
+
+- **Pharmaceutical:** $1.5 billion in one-time COVID-19 vaccine manufacturing exit costs, an approximately $0.8 billion intangible asset impairment (bermekimab), $0.1 billion in litigation expense, and a $0.7 billion loss from changes in the fair value of securities.
+- **Consumer Health:** $0.2 billion in litigation expense and a $0.1 billion restructuring-related charge.
+
+The excerpts don't say which income statement line these items were recorded in, so I can't link them to gross margin. The securities loss and the litigation expense are likely non-operating or SG&A items, and the excerpts don't indicate otherwise.
+
+On whether gross margin is useful for J&J: the excerpts don't address this. Gross margin is a common metric for a company with large product sales like J&J, but the company reports three segments with very different economics (Pharmaceutical, MedTech, Consumer Health), so a single consolidated gross margin figure would blend those differences. Segment-level analysis would likely be more informative. To answer the question properly, you would need the consolidated statement of earnings (cost of products sold and net sales for FY2021 and FY2022) and the MD&A discussion of cost changes.",,
+4,run_5_struct_dev,financebench_id_05915,What is the FY2018 fixed asset turnover ratio for CVS Health? Fixed asset turnover ratio is defined as: FY2018 revenue / (average PP&E between FY2017 and FY2018). Round your answer to two decimal places. Calculate what was asked by utilizing the line items clearly shown in the P&L statement and the balance sheet.,17.98,"I could not find the answer in the provided excerpts. The fixed asset turnover ratio needs net property, plant and equipment (PP&E) for FY2017 and FY2018, and the excerpts contain no PP&E balances.
+
+The one input I can confirm is FY2018 total revenues of $194,579 million. Once the FY2017 and FY2018 net PP&E figures are available, the ratio is $194,579 million divided by the average of those two balances.",,
+5,run_5_struct_dev,financebench_id_01328,What is the quantity of restructuring costs directly outlined in Pepsico's income statements for FY2022? If restructuring costs are not explicitly outlined then state 0.,Pepsico's restructuring costs in FY2022 amounted to $411 million .,"**Answer: $411 million** (total restructuring and impairment charges for 2022, from the 2019 Multi-Year Productivity Plan table).
+
+This figure comes from the Note 3 table in the FY2022 10-K, not from the income statement itself. The excerpts don't include the income statement, so I can't confirm how these charges are presented there. The table also covers only the 2019 Productivity Plan, so it may not capture all restructuring costs.",,
+6,run_5_struct_dev,financebench_id_00591,Does Adobe have an improving Free cashflow conversion as of FY2022?,"Yes, the FCF conversion (using net income as the denominator) for Adobe has improved by ~13% from 143% in 2021 to 156% in 2022","I could not find the answer in the provided excerpts. The FY2022 10-K excerpt (document 5) introduces the cash flow summary but does not include the figures. Assessing free cash flow conversion would require FY2022 and prior-year operating cash flow, capital expenditures, and net income or revenue, none of which appear in the excerpts.",,
+7,run_2_naive_dev,financebench_id_00603,What drove the increase in Ulta Beauty's merchandise inventories balance at end of FY2023?,"Increase in Merchandise inventories balance was driven by the opening of 47 new stores. The answer here assumes FY2023 refers to the 12 months ended on January 28, 2023 (although the company refers to this period as its fiscal 2022.","The excerpts don't contain this information. They cover fiscal 2022 (the year ended January 28, 2023) and do not report merchandise inventory balances or explain any change in them.",,
+8,run_5_struct_dev,financebench_id_00678,"Does Boeing have an improving gross margin profile as of FY2022? If gross margin is not a useful metric for a company like this, then state that and explain why.","Yes. Boeing has an improving gross margin profile as of FY2022. Gross profit improved from $3,017 million in FY2021 to $3,502 million in FY2022. Gross margin % improved from 4.8% in FY2021 to 5.3% in FY2022.","**No.** Based on the excerpts, Boeing's profitability did not improve in FY2022. The filings don't report a gross margin figure, so I used operating margin as the closest available measure.
+
+- **Consolidated GAAP operating margin** fell from (4.7)% in 2021 to (5.3)% in 2022. It did improve from (22.0)% in 2020, but the latest year is weaker than 2021.
+- **Core operating margin** also declined, from (6.5)% to (7.0)%.
+- **Commercial Airplanes** swung from a 5.8% operating margin in 2021 to (15.3)% in 2022.
+- **Boeing Defense, Space & Security** improved, from 12.4% to 15.5%, but this doesn't offset the consolidated decline.
+
+Gross margin is not a particularly useful standalone metric for Boeing, and the excerpts suggest why. The FY2018 filing says Boeing estimates gross margins at the program level under long-term contract accounting, and that changes in those estimates can materially affect results. It then measures the sensitivity of those estimates through the Commercial Airplanes segment's operating margin, not through a separate gross margin line. Because program-level estimates and reach-forward losses flow into operating results, operating margin captures the economics more directly.",,
+9,run_2_naive_dev,financebench_id_03029,What is the FY2018 capital expenditure amount (in USD millions) for 3M? Give a response to the question by relying on the details shown in the cash flow statement.,$1577.00,"**FY2018 capital expenditure: $1,577 million.**
+
+The 2018 cash flow data shows ""Purchases of property, plant and equipment (PP&E)"" of $(1,577) million, which is the outflow shown as a negative figure. The Geographic Area table in another excerpt also lists 2018 capital spending of $1,577 million.",,
+10,run_2_naive_dev,financebench_id_01491,"What is the amount of the cash proceeds that JnJ realised from the separation of Kenvue (formerly Consumer Health business segment), as of August 30, 2023?",JnJ realised $13.2 billion in cash proceeds from the separation of Kenvue.,"**$13.2 billion.** Johnson & Johnson reported in its August 30, 2023 press release that it secured $13.2 billion in cash proceeds from the Kenvue debt offering and initial public offering. It also retained a 9.5% equity stake in Kenvue.",,
+11,run_5_struct_dev,financebench_id_00859,"Among all of the derivative instruments that Verizon used to manage the exposure to fluctuations of foreign currencies exchange rates or interest rates, which one had the highest notional value in FY 2021?","Cross currency swaps. Its notional value was $32,502 million.","**Foreign exchange forwards**, with a notional value entered into of **$14,030 million** in FY2021. This is the largest among the FY2021 FX and interest rate derivatives in the excerpts. The next largest was interest rate swaps at $10,168 million.",,
+12,run_2_naive_dev,financebench_id_00080,"Does Paypal have positive working capital based on FY2022 data? If working capital is not a useful or relevant metric for this company, then please state that and explain why.",Yes. Paypal has a positive working capital of $ 1.6Bn as of FY2022 end.,"**The excerpts don't allow me to determine whether PayPal had positive working capital in FY2022.** They don't include PayPal's consolidated balance sheet totals for current assets or current liabilities, which are needed to calculate it.
+
+The excerpts do suggest that a simple current-assets-minus-current-liabilities figure may not be very meaningful for PayPal, though this is an inference rather than a statement from the filing:
+
+- **Customer funds are off-balance-sheet.** Customer funds for which PayPal acts as agent and custodian ""are not reflected on our consolidated balance sheets."" Cryptocurrencies held for customers are likewise not PayPal's assets, though PayPal records an offsetting safeguarding liability and asset.
+- **Customer account balances are classified separately.** Balances the company keeps for customers are shown as customer accounts on the balance sheet, separate from corporate funds.
+- **Reclassification affects cash.** When management designates European customer balances to fund credit activities, those balances move into cash and cash equivalents and out of customer accounts. This can change reported cash without any change in PayPal's own resources.
+- **Funds receivable and payable.** These arise from settlement timing and are large, short-term balances that move with transaction timing.
+
+Because of these items, the reported current assets and current liabilities would largely reflect customer-related balances, so working capital would not clearly indicate PayPal's operating liquidity. To answer the question directly, you would need the FY2022 consolidated balance sheet, which is not in these excerpts.",,
+13,run_2_naive_dev,financebench_id_01911,What was MGM's interest coverage ratio using FY2022 Adjusted EBIT as the numerator and annual Interest Expense as the denominator?,"As adjusted EBIT is negative, coverage ratio is zero","**I could not find a reported FY2022 Adjusted EBIT in the excerpts, so I can't give an exact interest coverage ratio.** The closest computable figure, using GAAP operating income as a proxy, is about **2.4x**.
+
+- **Interest expense (FY2022):** $594,954K, net of amounts capitalized (Document 2). Document 5 gives gross interest expense of about $596 million.
+- **Operating income (FY2022):** $1,439,372K (Document 2).
+- **Proxy ratio:** 1,439,372 / 594,954 ≈ 2.42x.
+
+This proxy is not Adjusted EBIT, which would exclude items such as property transactions, the REIT-transaction gain, and preopening costs. The excerpts don't define Adjusted EBIT, and the FY2022 Adjusted EBITDAR figure is cut off at ""$3,497,"". Recomputing from the reconciliation items gives about $3,497.3 million, which is consistent with that truncated figure. Subtracting depreciation and amortization ($3,482,050K) and triple-net and ground lease rent ($1,950,566K) would give a negative figure, which is not a meaningful Adjusted EBIT. Please confirm MGM's own Adjusted EBIT definition and the reported figure before relying on any ratio.",,
+14,run_2_naive_dev,financebench_id_00995,What are the major products and services that AMD sells as of FY22?,"AMD sells server microprocessors (CPUs) and graphics processing units (GPUs), data processing units (DPUs), Field Programmable Gate Arrays (FPGAs), and Adaptive System-on-Chip (SoC) products for data centers; CPUs, accelerated processing units (APUs) that integrate CPUs and GPUs, and chipsets for desktop and notebook personal computers; discrete GPUs, and semi-custom SoC products and development services; and embedded CPUs, GPUs, APUs, FPGAs, and Adaptive SoC products.","AMD's FY22 product lineup, per the 2022 10-K excerpts, spans data center, client (PC), graphics, embedded, and custom products. The excerpts also mention development services and, from time to time, the sale or licensing of IP.
+
+**Data center**
+- Server microprocessors (CPUs) under the AMD EPYC brand, including 4th Gen and 3rd Gen (with 3D V-Cache) processors
+- Data center GPUs and accelerators: AMD Instinct (e.g., MI210), Radeon Instinct, and Radeon PRO V-series
+- Adaptive SoCs and FPGAs, including Versal ACAP products (e.g., VCK5000), Alveo accelerator cards, and Virtex, Kintex, Artix, Spartan, and Zynq families
+- Other data center products such as DPUs (named in the overview but without specific brands in the excerpts)
+
+**Client (desktop and notebook PCs)**
+- Processors: AMD Ryzen, Ryzen PRO, Ryzen Threadripper, Ryzen Threadripper PRO, AMD Athlon, Athlon PRO, and PRO A-Series
+- Chipsets sold under AMD trademarks
+
+**Graphics**
+- Consumer graphics: AMD Radeon
+- Professional graphics: AMD Radeon PRO
+
+**Embedded**
+- Embedded CPUs, GPUs, APUs, FPGAs, and Adaptive SoCs, including low-power Athlon, Geode, Ryzen, EPYC, R-Series, and G-Series processors
+- AMD Embedded Radeon graphics
+
+**Custom and services**
+- Semi-custom SoC products
+- Development services
+- Possible sales or licensing of portions of its IP portfolio
+
+The excerpts do not give revenue figures for these categories.",,
+15,run_5_struct_dev,financebench_id_02416,What are three main companies acquired by Pfizer mentioned in this 10K report?,"Trillium, Array, and Therachon","**Answer:** Medivation, King Pharmaceuticals, and Wyeth.
+
+The excerpts don't state that Pfizer acquired these companies. I'm inferring it from subsidiary names in the Exhibit 21 list: Medivation LLC, Medivation Technologies LLC, and other ""Medivation"" entities; King Pharmaceuticals Holdings LLC and King Pharmaceuticals LLC; and Wyeth entities such as John Wyeth & Brother Limited and Laboratorios Wyeth LLC. Pharmacia & Upjohn entities also appear in the list and would be a plausible fourth.",,
+16,run_2_naive_dev,financebench_id_04784,"Based on the information provided primarily in the statement of income, what is the FY2018 - FY2019 change in unadjusted operating income % margin for Walmart? Answer in units of percents and round to one decimal place.",0.2%,"**I could not find the answer in the provided excerpts.** They do not include Walmart's consolidated income statement, so the total-company operating income margin for FY2018 and FY2019 is not available.
+
+The closest available data is the **Walmart U.S. segment** operating margin, which is not the company-wide figure:
+- FY2018: 5.3% (as restated in the FY2019 10-K; the FY2018 10-K originally reported 5.6%)
+- FY2019: 5.2%
+- Change: **-0.1 percentage points**",,
+17,run_5_struct_dev,financebench_id_00807,"Does 3M have a reasonably healthy liquidity profile based on its quick ratio for Q2 of FY2023? If the quick ratio is not relevant to measure liquidity, please state that and explain why.","No. The quick ratio for 3M was 0.96 by Jun'23 close, which needs a bit of an improvement to touch the 1x mark","**Answer: I could not determine 3M's Q2 FY2023 quick ratio from the excerpts, so I can't say whether its liquidity is healthy on that measure.**
+
+The quick ratio is a standard liquidity metric, (cash + marketable securities + receivables) / current liabilities, so it is relevant here. The excerpts, however, contain none of the balance sheet line items needed to compute it.
+
+The excerpts do offer some qualitative liquidity context:
+
+- **Management's characterization:** 3M says it ""maintains a strong liquidity profile"" and that its balance sheet and liquidity give it ""significant flexibility.""
+- **Commercial paper:** 3M had $1.8 billion of commercial paper outstanding at June 30, 2023, versus none at December 31, 2022. The program allows up to $5 billion outstanding.
+- **Access to funding:** 3M states that it ""believes it will have continuous access to the commercial paper market.""
+
+These statements are management's own assessments and don't substitute for a computed ratio. To calculate the quick ratio, you would need the June 30, 2023 balance sheet from the 10-Q, specifically cash and equivalents, marketable securities, accounts receivable, and total current liabilities.",,
+18,run_5_struct_dev,financebench_id_00394,"In 2022 Q2, which of JPM's business segments had the highest net income?",Corporate & Investment Bank. Its net income was $3725 million.,"**Answer (low confidence): the excerpts point to Commercial Banking, but the table is unreliable.**
+
+The Q2 2022 segment table (document 2) lists net income of $2,012M for Consumer & Community Banking, -$1,030M for Corporate & Investment Bank, and $16,931M for the column labeled Commercial Banking. On those labels, Commercial Banking is highest.
+
+However, the table appears misaligned and cannot be relied on for this comparison:
+
+- The Consumer & Community Banking column's total net revenue of $8,621M matches the six-month Asset & Wealth Management figure in document 3, not a CCB figure.
+- The $16,931M and the $63,220M revenue figure in the Commercial Banking column are implausibly large for a single line of business.
+
+The excerpts do not provide a clean, verifiable Q2 2022 net income for each segment, so I can't confidently say which segment had the highest net income. The source filing's segment table should be checked directly.",,
+19,run_5_struct_dev,financebench_id_01490,"What is the amount of the gain accruing to JnJ as a result of the separation of its Consumer Health business segment, as of August 30, 2023?",JnJ will make a gain of approximately $20 billion from the separation of its Consumer Health business segment.,"The gain was approximately **$20 billion**, recorded in the third quarter of 2023. The August 30, 2023 8-K states that after the exchange offer completed the Kenvue separation, Johnson & Johnson presents its Consumer Health business as discontinued operations, ""including a gain of approximately $20 billion in the third quarter of 2023.""",,
+20,run_5_struct_dev,financebench_id_01107,"Has CVS Health reported any materially important ongoing legal battles from 2022, 2021 and 2020?","Yes, CVS Health has been involved in multiple ongoing legal battles. Some notable legal dispute areas for CVS are: (1) usual and customary pricing litigation: where it's claimed that CVSâs retail pharmacies overcharged for prescription drugs; (2) PBM litigation and investigations: where it's claimed that that rebate agreements between the drug manufacturers and PBMs caused inflated prices for certain drug products; and (3) controlled substances litigation: legal matters around opioids for which CVS has agreed to pay up to $4.3 billion to claimants in remediation and $625 million to attorneys and fees","**Yes, at least for 2022, and the matters date back to 2017–2021.** The excerpts include only the FY2022 10-K, which describes several ongoing matters:
+
+- **Stockholder securities litigation:** Class actions and a derivative complaint, filed starting February 2019, allege misrepresentations about the LTC business unit. The first federal case was dismissed and affirmed on appeal in August 2022. Two related cases remain pending, with motions to dismiss filed.
+- **Controlled substances (opioids):** A federal jury in Ohio found CVS and other chain pharmacies liable in November 2021. In August 2022 the court entered a $651 million judgment, which CVS is appealing without an accrual. CVS also settled opioid claims with Florida for $484 million, payable over 18 years, and reached settlements with New Mexico, West Virginia, and the Cherokee Nation in 2022.
+- **Prescription processing:** The SDNY intervened in a 2019 qui tam case over Omnicare dispensing practices, and a 2022 qui tam case involves Delaware escheatment claims. A California Department of Insurance subpoena from 2017 concerning Omnicare's cycle-fill process is also ongoing.
+
+The excerpts do not include the FY2020 or FY2021 10-Ks, so I can't confirm what CVS specifically reported in those years. The 2018 Item 3 excerpt contains only a heading.",,
+21,run_2_naive_dev,financebench_id_01163,"Among operations, investing, and financing activities, which brought in the most (or lost the least) cash flow for Nike in FY2023?","Among the three, cash flow from operations was the highest for Nike in FY2023.","**Answer: I could not determine the answer from the excerpts.** Investing ($564M inflow) beat financing ($7,447M outflow), but the excerpts don't include FY2023 operating cash flow, so I can't say whether operations was higher.
+
+- **Investing:** an inflow of $564 million in fiscal 2023 (Document 4).
+- **Financing:** an outflow of $7,447 million in fiscal 2023 (Document 3).
+- **Operations:** the excerpts describe working-capital changes but do not give the total cash provided by operating activities for fiscal 2023.",,
+22,run_5_struct_dev,financebench_id_00460,Was there any change in the number of Best Buy stores between Q2 of FY2024 and FY2023?,"Yes, there is decline in number stores by 1.32% from 982 stores in Q2 FY 2023 to 969 by the end of Q2 FY2024.","**Yes.** Best Buy stores fell from 930 at the end of Q2 FY2023 to 907 at the end of Q2 FY2024, a decrease of 23.
+
+In Q2 FY2024, Best Buy stores went from 908 at the start of the quarter, with no openings and 1 closure, to 907. In Q2 FY2023, they went from 931, with 1 opening and 2 closures, to 930.
+
+The excerpts also show 925 Best Buy stores at the end of fiscal 2023 in the 10-K. That is a different reporting date from Q2 FY2023, so it isn't the basis for the comparison above.",,
+23,run_5_struct_dev,financebench_id_00382,Which region had the Highest EBITDAR Contribution for MGM during FY2022?,Las Vegas resorts contributed ~90% of company level EBITDAR during FY2022.,"**Las Vegas Strip Resorts** had the highest FY2022 Adjusted Property EBITDAR contribution, at about $3.14 billion ($3,142,308 thousand) for the twelve months ended December 31, 2022.
+
+For comparison, Regional Operations contributed $1.29 billion, and MGM China was negative at -$203 million (Document 4).",,
+24,run_5_struct_dev,financebench_id_00941,Which debt securities are registered to trade on a national securities exchange under 3M's name as of Q2 of 2023?,"Following debt securities registered under 3M's name are listed to trade on the New York Stock Exchange:
+-1.500% Notes due 2026 (Trading Symbol: MMM26)
+-1.750% Notes due 2030 (Trading Symbol: MMM30)
+-1.500% Notes due 2031 (Trading Symbol: MMM31)","The excerpts don't include a securities-registration table for Q2 2023. The closest is the FY2022 10-K cover page, which lists these debt securities registered on the New York Stock Exchange:
+
+- 0.950% Notes due 2023 (MMM23)
+- 1.500% Notes due 2026 (MMM26)
+- 1.750% Notes due 2030 (MMM30)
+- 1.500% Notes due 2031 (MMM31)
+
+This list is as of the FY2022 10-K, not Q2 2023. The 0.950% Notes due 2023 may have matured before June 30, 2023, but the excerpts don't confirm that, so the Q2 2023 registration status can't be verified from them.",,
+25,run_5_struct_dev,financebench_id_01028,What are the geographies that American Express primarily operates in as of 2022?,"United States, EMEA, APAC, and LACC","American Express's reported geographic segments for 2022 are **United States, EMEA (Europe, Middle East and Africa), APAC (Asia-Pacific), and LACC (Latin America and Canada)**, with a separate ""Other Unallocated"" line for corporate items.
+
+The excerpts also name the main jurisdictions outside the U.S. that represent a significant portion of its billed business: the United Kingdom, the European Union, Australia, Japan, Canada and Mexico.
+
+For 2022, total revenues net of interest expense were about $41.4 billion in the United States, $4.9 billion in EMEA, $3.8 billion in APAC and $2.9 billion in LACC (Note 24).",,
+26,run_2_naive_dev,financebench_id_01964,What was the largest liability in American Express's Balance Sheet in 2022?,Customer deposits,"The excerpts don't include the balance sheet, so I can't confirm the largest liability.
+
+The largest labeled liability I can find is **long-term debt of $42.6 billion** as of December 31, 2022 (Documents 1 and 2). The largest figure overall is **$123 billion** for ""financial liabilities for which carrying values equal or approximate fair value"" (Document 4), but the excerpt doesn't name the items in that category, so I can't say what it is.",,
+27,run_5_struct_dev,financebench_id_04302,"We need to calculate a reasonable approximation (or exact number if possible) of a financial metric. Basing your judgment by information plainly provided in the statement of income, what is Nike's three year average of cost of goods sold as a % of revenue from FY2016 to FY2018? Answer in units of percents and round to one decimal place.",55.1%,"**Answer: 55.1%**
+
+Cost of sales as a percentage of revenue, from the Consolidated Statements of Income:
+
+| Fiscal year | Cost of sales ($M) | Revenues ($M) | Cost of sales % of revenue |
+| --- | --- | --- | --- |
+| FY2016 | 17,405 | 32,376 | 53.76% |
+| FY2017 | 19,038 | 34,350 | 55.43% |
+| FY2018 | 20,441 | 36,397 | 56.16% |
+
+The three-year average is (53.76% + 55.43% + 56.16%) / 3 ≈ 55.1%.",,
+28,run_5_struct_dev,financebench_id_00746,Which debt securities are registered to trade on a national securities exchange under Ulta Beauty's name as of FY2023?,There are none,"**Answer: None.** The excerpts list no debt securities registered on a national securities exchange.
+
+The cover page lists only one class under Section 12(b): common stock, par value $0.01 per share, trading under ""ULTA"" on The NASDAQ Global Select Market. Under Section 12(g), the filing states ""None.""",,
+29,run_5_struct_dev,financebench_id_07966,What is the FY2017 - FY2019 3 year average of capex as a % of revenue for Activision Blizzard? Answer in units of percents and round to one decimal place. Calculate (or extract) the answer from the statement of income and the cash flow statement.,1.9%,"**Final answer: I could not find the data needed to compute this 3-year average from the provided excerpts.**
+
+The excerpts contain only partial inputs:
+
+- **Capex:** $116M (2019) and $131M (2018). The FY2017 capex figure is missing.
+- **Revenue:** The quarterly table gives 2018 net revenues of about $7,499M (2,381 + 1,512 + 1,641 + 1,965). There is no 2017 revenue figure, and no 2019 revenue total. Sales and marketing is shown as 14% of revenue in both years, but that percentage is rounded and cannot give an exact revenue figure.
+- **Cash flow statement:** The excerpt shows only net change in cash and cash equivalents, not a capital expenditure line.
+
+For reference, 2018 capex as a percentage of revenue is roughly 131 / 7,499 ≈ 1.7%. That is the only year I can compute, and it is not enough for the three-year average.",,
+30,run_2_naive_dev,financebench_id_00684,"Does AMCOR have an improving gross margin profile as of FY2023? If gross margin is not a useful metric for a company like this, then state that and explain why.",No. For AMCOR there has been a slight decline in gross margins by 0.8%.,"**Answer: The excerpts don't let me determine whether Amcor's gross margin improved in FY2023.** They contain no cost of sales or gross profit figures.
+
+The closest available measure, adjusted EBIT margin, **declined**. Total adjusted EBIT margin fell from 11.7% in FY2022 to 10.9% in FY2023. Management attributes about 90 basis points of that pressure to higher sales dollars from passing through raw material costs and general inflation.
+
+Gross margin may be less informative for Amcor than for some companies. Management's reporting centers on EBIT and EBIT margin, and raw material pass-through inflates reported sales and dilutes margin percentages. Those effects make percentage margins harder to compare across periods. The excerpts do not state whether management considers gross margin a useful metric.",,

@@ -19,12 +19,12 @@ Most 10-Qs only say "no material changes to risk factors", so risk-factor diffs 
   - For 10-Qs, show only any explicit updates they contain.
   - State this in the README.
 
-### 5. Verifier cost and latency (stage 3)
-An LLM entailment check on every narrative claim multiplies calls per answer.
+### 5. Verifier cost and latency, and its entailment model (stage 3)
+An LLM entailment check on every narrative claim multiplies calls per answer. The verifier also needs a model for claim splitting and entailment; ADR 0007 names Haiku for generation and Sonnet as the eval judge, but not this in-pipeline role.
 - **Recommendation:**
-  - Batch all claims of one answer into one judge call.
-  - Measure $ and p95 with and without batching.
-  - Decide the rest from the numbers.
+  - Batch all claims of one answer into one entailment call (implemented: `verify/verifier.py`).
+  - Claim split + entailment on **Haiku 5.5** (config `verifier.model`, `verifier.entail_model`). Sonnet stays the eval judge, so the grader is not the model that checks the pipeline's own claims. If faithfulness on dev is weak, try Sonnet for entailment as one extra dev row.
+  - Measure $ and p95 with and without the verifier (the facts-route row vs the verifier row); decide the rest from the numbers.
 
 ### 7. pgvector version on RDS (stage 8)
 Iterative index scans, used for filtered top-k, need pgvector 0.8 or later.
@@ -42,6 +42,23 @@ Separately, FinanceBench is licensed CC-BY-NC 4.0. That is fine for a portfolio,
 ### 9. Local tooling (blocks stage 4 frontend)
 Node.js and psql are not installed (Docker is).
 - **Recommendation:** install Node LTS via Homebrew or nvm before stage 4. psql is optional (`docker exec` works).
+
+### 20. Faithfulness metric, and two new reported fields (stage 3, eval metric)
+The stage-3 done-when needs faithfulness before/after the verifier, but METRICS.md does not define it.
+- **A (recommended):** faithfulness = share of an answer's atomic claims that its cited excerpts / facts support. The **eval judge (Sonnet 5.5)** splits each answer into claims and labels each supported / unsupported against the context the pipeline actually showed (excerpts + facts block), independently of the verifier's own split. Per-question score = supported / total claims (answers with no claims, e.g. abstentions, are excluded and counted). Reported on the draft (before) and final answer (after) of the same run. Extra judge cost ≈ $0.15 per 75-question run.
+- B: Ragas faithfulness (adds a dependency).
+- C: only report the verifier's own counts (verified / unsupported); cheaper, but the system grades itself.
+Also added to the harness, without changing any existing definition (please confirm):
+- `numeric_match_before_verifier`: the existing numeric-match metric applied to the pre-verifier draft (`info["draft"]`), same run.
+- `usd_per_query_all`: every pipeline-side call per query (router, verifier, transforms included; judge and index build excluded). `usd_per_query` keeps its current definition (embed + generate), which would hide the router and verifier cost.
+
+### 21. Stage-3 dev runs (stage 3, spend)
+Three cumulative dev rows on row-2 retrieval (ADR 0022), one technique each:
+1. `configs/verified_base.yaml`: citation IDs only (router and verifier off) ≈ $0.27;
+2. `configs/facts_route.yaml`: + router, `get_fact`, calculator ≈ $0.29;
+3. `configs/facts_verifier.yaml`: + claim verifier ≈ $0.32 (+ ≈ $0.15 if faithfulness A is approved).
+Plus a 5-question smoke run before each (≈ $0.02 each). Total ≈ $0.95 (≈ $1.40 with faithfulness on all three).
+- **Recommendation:** approve all three plus smokes; the test-split verifier row waits until stage 2 finishes (ADR 0022).
 
 ## Resolved
 - **Facts columns** → brief columns + period_start/period_end/form/accession_no/fy/fp/frame, nullable document_id, unique on (entity, concept, period, unit, accession). Decided 2026-12-11, [ADR 0023](decisions/0023-facts-table-columns.md).

@@ -1,0 +1,276 @@
+"""Stage 3: output contract, router plan validation, numeric checks, claim verifier."""
+
+from decimal import Decimal
+from typing import Any, TypeVar
+
+import pytest
+from pydantic import BaseModel, ValidationError
+
+from tieout.llm.base import CostMeter, LLMResponse, Usage
+from tieout.pipelines.router import FactRequest, Plan, PlanError, route, validate
+from tieout.verify.contract import Answer, CalcRef, Citation, Claim, FactRef
+from tieout.verify.numeric import matches, parse_numbers, rewrite
+from tieout.verify.verifier import (
+    WARN,
+    Evidence,
+    check_citations,
+    check_numeric,
+    sweep_numbers,
+    verify,
+)
+
+T = TypeVar("T", bound=BaseModel)
+
+
+class ScriptedLLM:
+    """Returns a scripted output per schema class name, in call order."""
+
+    def __init__(self, outputs: dict[str, list[dict[str, Any] | None]]) -> None:
+        self.outputs = {k: list(v) for k, v in outputs.items()}
+        self.calls: list[str] = []
+
+    def complete(self, **kw: Any) -> LLMResponse:  # pragma: no cover - unused here
+        raise AssertionError
+
+    def parse(
+        self,
+        *,
+        model: str,
+        system: str,
+        user: str,
+        schema: type[T],
+        max_tokens: int = 4096,
+        effort: str | None = None,
+    ) -> tuple[T | None, LLMResponse]:
+        self.calls.append(schema.__name__)
+        out = self.outputs[schema.__name__].pop(0)
+        return (
+            None if out is None else schema.model_validate(out),
+            LLMResponse("", Usage(model=model, cost_usd=0.001)),
+        )
+
+
+def _fact(fid: str, value: str) -> FactRef:
+    return FactRef(
+        id=fid,
+        entity="Nike",
+        concept="Revenue",
+        period="2022-06-01/2023-05-31",
+        value=Decimal(value),
+        unit="USD",
+        tag="us-gaap:Revenues",
+        accession_no="A-1",
+        form="10-K",
+    )
+
+
+def _evidence() -> Evidence:
+    return Evidence(
+        citations={"C1": Citation(id="C1", document="NIKE_2023_10K", page=30)},
+        texts={"C1": "Revenues increased 10% to $51.2 billion. Nike operates in 4 segments."},
+        facts={"F1": _fact("F1", "51217000000"), "F2": _fact("F2", "46710000000")},
+        calcs={
+            "K1": CalcRef(
+                id="K1",
+                expression="(a - b) / b * 100",
+                formula="(51217000000 - 46710000000) / 46710000000 * 100 = 9.648897",
+                result=Decimal("9.648897452"),
+            )
+        },
+    )
+
+
+# --- contract ----------------------------------------------------------------------
+
+
+def test_contract_rejects_unverified_number_without_warning() -> None:
+    bad = Claim(text="Revenue was $9 billion", kind="numeric", status="unverified")
+    with pytest.raises(ValidationError):
+        Answer(answer="x", route="numeric", claims=[bad])
+    ok = bad.model_copy(update={"warning": True})
+    assert Answer(answer="x", route="numeric", claims=[ok]).claims[0].warning
+
+
+def test_contract_rejects_unknown_ids_and_unwarned_unsupported() -> None:
+    c = Claim(text="t", kind="numeric", status="verified", checked_against=["F9"])
+    with pytest.raises(ValidationError):
+        Answer(answer="x", route="numeric", claims=[c])
+    u = Claim(text="t", kind="narrative", status="unsupported")
+    with pytest.raises(ValidationError):
+        Answer(answer="x", route="narrative", claims=[u])
+
+
+# --- router ------------------------------------------------------------------------
+
+
+def _plan(**kw: Any) -> Plan:
+    base: dict[str, Any] = {
+        "route": "numeric",
+        "facts": [
+            FactRequest(name="a", entity="Nike", concept="Revenue", period="FY2023"),
+            FactRequest(name="b", entity="Nike", concept="Revenue", period="FY2022"),
+        ],
+        "calculation": "(a - b) / b * 100",
+    }
+    base.update(kw)
+    return Plan(**base)
+
+
+def test_validate_accepts_good_plan() -> None:
+    assert validate(_plan()).calculation == "(a - b) / b * 100"
+
+
+@pytest.mark.parametrize(
+    "kw",
+    [
+        {"calculation": "(a - c) / c"},  # unknown name
+        {"calculation": "a +"},  # syntax
+        {
+            "facts": [FactRequest(name="a", entity="Nike", concept="Vibes", period="FY2023")],
+            "calculation": None,
+        },
+        {
+            "facts": [
+                FactRequest(name="a", entity="Nike", concept="Revenue", period="FY2023"),
+                FactRequest(name="a", entity="Nike", concept="Revenue", period="FY2022"),
+            ]
+        },
+        {
+            "facts": [
+                FactRequest(name="Bad Name", entity="Nike", concept="Revenue", period="FY23")
+            ],
+            "calculation": None,
+        },
+    ],
+)
+def test_validate_rejects(kw: dict[str, Any]) -> None:
+    with pytest.raises(PlanError):
+        validate(_plan(**kw))
+
+
+def test_route_falls_back_to_narrative() -> None:
+    meter = CostMeter()
+    llm = ScriptedLLM({"Plan": [None]})
+    plan, info = route("q", llm, "m", meter)
+    assert plan.route == "narrative" and info["fallback"] == "parse"
+    bad = _plan(calculation="zzz * 2").model_dump()
+    plan, info = route("q", ScriptedLLM({"Plan": [bad]}), "m", meter)
+    assert plan.route == "narrative" and "unknown names" in str(info["fallback"])
+    adv = {"route": "advice", "facts": [], "calculation": "x"}
+    plan, _ = route("should I buy?", ScriptedLLM({"Plan": [adv]}), "m", meter)
+    assert plan.route == "advice"
+    assert meter.summary()["route"]["calls"] == 3
+
+
+# --- numeric -----------------------------------------------------------------------
+
+
+def test_parse_numbers_skips_years_and_ids() -> None:
+    ws = parse_numbers("In FY2023 [C2] revenue in 2023 was $51.2 billion, Q2 up 9.6%.")
+    assert [w.text for w in ws] == ["$51.2 billion", "9.6%"]
+
+
+def test_matches_tolerance_by_shown_digits() -> None:
+    w = parse_numbers("$51.2 billion")[0]
+    assert matches(w, Decimal("51217000000"))
+    assert not matches(w, Decimal("51300000000"))
+    exact = parse_numbers("$51,217 million")[0]
+    assert matches(exact, Decimal("51217000000"))
+    assert not matches(exact, Decimal("51218000000"))
+    pct = parse_numbers("9.6%")[0]
+    assert matches(pct, Decimal("9.6489")) and matches(pct, Decimal("0.096489"))
+    bare = parse_numbers("revenue of 51,217")[0]  # unit implied by the question
+    assert matches(bare, Decimal("51217000000"))
+    assert not matches(bare, Decimal("51217000000"), allow_unit_scales=False)
+
+
+def test_rewrite_keeps_written_form() -> None:
+    assert rewrite(parse_numbers("$51.2 billion")[0], Decimal("52345000000")) == "$52.3 billion"
+    assert rewrite(parse_numbers("$46,710 million")[0], Decimal("46000000000")) == "$46,000 million"
+    assert rewrite(parse_numbers("9.6%")[0], Decimal("0.1234")) == "12.3%"
+
+
+# --- verifier pieces ------------------------------------------------------------------
+
+
+def test_check_citations_drops_unknown_markers() -> None:
+    text, bad = check_citations("Up 10% [C1][C7] per [F1] and [K3].", _evidence())
+    assert bad == ["C7", "K3"] and "[C7]" not in text and "[C1]" in text
+
+
+def test_check_numeric_statuses() -> None:
+    ev = _evidence()
+    st, ids, corr, _ = check_numeric("Revenue was $51.2 billion [F1]", ["F1"], ev)
+    assert (st, ids, corr) == ("verified", ["F1"], None)
+    st, ids, corr, note = check_numeric("Revenue was $53.0 billion [F1]", ["F1"], ev)
+    assert st == "corrected" and corr == "Revenue was $51.2 billion [F1]" and ids == ["F1"]
+    st, _, _, _ = check_numeric("Growth was 9.6% [K1]", ["K1"], ev)
+    assert st == "verified"
+    st, ids, _, _ = check_numeric("It has 4 segments [C1]", ["C1"], ev)
+    assert st == "verified" and ids == ["C1"]  # matched in the cited excerpt
+    st, _, _, _ = check_numeric("Margin was 44.1%", [], ev)
+    assert st == "unverified"
+    st, ids, _, _ = check_numeric("Revenue was $46.7 billion", [], ev)
+    assert st == "verified" and ids == ["F2"]  # uncited, but equals a known fact
+
+
+def test_sweep_warns_every_uncovered_number() -> None:
+    text = "Revenue was $51.2 billion [F1]. Margin was 44.1% in 2023."
+    out = sweep_numbers(text, ["Revenue was $51.2 billion [F1]"])
+    assert out == f"Revenue was $51.2 billion [F1]. Margin was 44.1% {WARN} in 2023."
+    assert sweep_numbers(out, ["Revenue was $51.2 billion [F1]"]) == out  # idempotent
+
+
+def test_verify_end_to_end_with_correction_entailment_and_sweep() -> None:
+    answer = (
+        "Nike's FY2023 revenue was $53.0 billion [F1], up 9.6% [K1]. "
+        "Nike operates in 4 segments [C1]. Demand was strong in China [C1]. "
+        "Gross margin was 43.5%."
+    )
+    split = {
+        "claims": [
+            {
+                "quote": "Nike's FY2023 revenue was $53.0 billion [F1]",
+                "kind": "numeric",
+                "refs": ["F1"],
+                "core": True,
+            },
+            {"quote": "up 9.6% [K1]", "kind": "comparative", "refs": ["K1"]},
+            {"quote": "Nike operates in 4 segments [C1]", "kind": "narrative", "refs": ["C1"]},
+            {"quote": "Demand was strong in China [C1]", "kind": "narrative", "refs": ["C1"]},
+        ]
+    }
+    llm = ScriptedLLM({"_Split": [split], "_Entail": [{"verdicts": ["yes", "no"]}]})
+    meter = CostMeter()
+    v = verify(answer, "What was Nike's FY2023 revenue?", _evidence(), llm, "m", meter)
+    by = {c.text: c for c in v.claims}
+    assert by["Nike's FY2023 revenue was $53.0 billion [F1]"].status == "corrected"
+    assert by["up 9.6% [K1]"].status == "verified"
+    assert by["Nike operates in 4 segments [C1]"].status == "verified"
+    china = by["Demand was strong in China [C1]"]
+    assert china.status == "unsupported" and china.warning
+    assert "$51.2 billion [F1]" in v.answer and "$53.0" not in v.answer
+    assert f"Demand was strong in China [C1] {WARN}" in v.answer
+    assert f"43.5% {WARN}" in v.answer  # never claimed, so swept
+    assert not v.core_failed
+    assert llm.calls == ["_Split", "_Entail"]  # entailment batched in one call
+    Answer(
+        answer=v.answer,
+        route="numeric",
+        claims=v.claims,
+        citations=list(_evidence().citations.values()),
+        facts=list(_evidence().facts.values()),
+        calculations=list(_evidence().calcs.values()),
+    )
+
+
+def test_verify_core_failure_and_entail_parse_failure() -> None:
+    split = {
+        "claims": [
+            {"quote": "Nike sells shoes [C1]", "kind": "narrative", "refs": ["C1"], "core": True}
+        ]
+    }
+    llm = ScriptedLLM({"_Split": [split], "_Entail": [None]})
+    v = verify("Nike sells shoes [C1].", "q", _evidence(), llm, "m", CostMeter())
+    assert v.core_failed and v.claims[0].status == "unsupported"
+    assert "entailment: unclear" in (v.claims[0].note or "")
