@@ -148,9 +148,10 @@ class RagPipeline:
 
     # ------------------------------------------------------------------ run
 
-    def run(self, question: str) -> PipelineResult:
+    def _retrieval_stage(
+        self, question: str
+    ) -> tuple[list[Retrieved], dict[str, Any], dict[str, float]]:
         gc = self.cfg["generation"]
-        cc = self.cfg.get("context") or {}
         t0 = time.perf_counter()
         kind = self.rc.get("query_transform", "none")
         model = self.rc.get("transform_model", gc["model"])
@@ -161,6 +162,26 @@ class RagPipeline:
         t2 = time.perf_counter()
         ranked, info = self.retrieve(question, tr, vecs)
         info["transform"] = tr.detail
+        t3 = time.perf_counter()
+        return ranked, info, {"transform": t1 - t0, "embed": t2 - t1, "retrieve": t3 - t2}
+
+    def retrieve_only(self, question: str) -> PipelineResult:
+        """Retrieval without generation (eval --retrieval-only, ADR 0030)."""
+        ranked, info, lat = self._retrieval_stage(question)
+        return PipelineResult(
+            answer="",
+            retrieved=ranked,
+            latency_s=sum(lat.values()),
+            stage_latency_s=lat,
+            refused=False,
+            info=info,
+        )
+
+    def run(self, question: str) -> PipelineResult:
+        gc = self.cfg["generation"]
+        cc = self.cfg.get("context") or {}
+        t0 = time.perf_counter()
+        ranked, info, lat = self._retrieval_stage(question)
         t3 = time.perf_counter()
         headers = gc.get("context_headers", False)
         if cc.get("assembly"):
@@ -194,12 +215,7 @@ class RagPipeline:
             answer=resp.text,
             retrieved=ranked,  # ranked order; metrics cut at k themselves
             latency_s=t4 - t0,
-            stage_latency_s={
-                "transform": t1 - t0,
-                "embed": t2 - t1,
-                "retrieve": t3 - t2,
-                "generate": t4 - t3,
-            },
+            stage_latency_s=lat | {"generate": t4 - t3},
             refused=resp.refused,
             info=info,
         )

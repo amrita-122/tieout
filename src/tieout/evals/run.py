@@ -122,10 +122,13 @@ def aggregate(rows: list[dict[str, Any]], meter: CostMeter) -> dict[str, Any]:
 
     verdicts = [r["verdict"] for r in rows]
     judged = [v for v in verdicts if v is not None]
-    out["judge_failures"] = n - len(judged)
-    out["correct"] = sum(v == "correct" for v in verdicts) / n
-    out["correct_ci95"] = M.bootstrap_ci([float(v == "correct") for v in verdicts])
-    out["abstained"] = sum(v == "abstained" for v in verdicts) / n
+    if all(r.get("retrieval_only") for r in rows):  # no judge ran (ADR 0030)
+        out.update(correct=None, correct_ci95=None, abstained=None, judge_failures=0)
+    else:
+        out["judge_failures"] = n - len(judged)
+        out["correct"] = sum(v == "correct" for v in verdicts) / n
+        out["correct_ci95"] = M.bootstrap_ci([float(v == "correct") for v in verdicts])
+        out["abstained"] = sum(v == "abstained" for v in verdicts) / n
 
     lat = [r["latency_s"] for r in rows]
     out["latency_p50_s"] = M.percentile(lat, 50)
@@ -145,11 +148,19 @@ def aggregate(rows: list[dict[str, Any]], meter: CostMeter) -> dict[str, Any]:
 
 
 def run(
-    config_path: Path, split: str, limit: int | None, workers: int, with_faithfulness: bool = True
+    config_path: Path,
+    split: str,
+    limit: int | None,
+    workers: int,
+    with_faithfulness: bool = True,
+    retrieval_only: bool = False,
 ) -> dict[str, Any]:
     cfg = yaml.safe_load(config_path.read_text())
     if not with_faithfulness and cfg.get("judge", {}).get("faithfulness"):
         cfg["judge"]["faithfulness"] = False  # --no-faithfulness; the logged config shows it
+    if retrieval_only:  # ADR 0030: no generation, no judge; the logged config shows it
+        cfg["eval"] = {"retrieval_only": True}
+        cfg.setdefault("judge", {})["faithfulness"] = False
     settings = get_settings()
     meter = CostMeter()
     if cfg["pipeline"] not in PIPELINES:
@@ -164,18 +175,30 @@ def run(
 
     llm = AnthropicProvider()
     pipe = PIPELINES[cfg["pipeline"]](cfg, llm, Embedder(), meter)
+    if retrieval_only and not hasattr(pipe, "retrieve_only"):
+        raise SystemExit(f"pipeline {cfg['pipeline']!r} has no retrieval-only mode")
     jc = cfg["judge"]
 
     def one(q: Question) -> dict[str, Any]:
-        res = pipe.run(q.question)
+        res = pipe.retrieve_only(q.question) if retrieval_only else pipe.run(q.question)
         # Score the top max(KS) of the ranked list, so MRR stays comparable across rows
         # even when the prompt holds more chunks.
         pages = [(c.doc_name, c.page_no) for c in res.retrieved][: max(KS)]
-        verdict, ju = judge(
-            llm, jc["model"], q.question, q.answer, q.justification, res.answer, jc.get("effort")
-        )
-        meter.add("judge", ju)
+        verdict = None
+        if not retrieval_only:
+            verdict, ju = judge(
+                llm,
+                jc["model"],
+                q.question,
+                q.answer,
+                q.justification,
+                res.answer,
+                jc.get("effort"),
+            )
+            meter.add("judge", ju)
         scores = score_question(q, res.answer, pages)
+        if retrieval_only:
+            scores["numeric_applicable"], scores["numeric_match"] = False, None
         if "draft" in res.info and scores["numeric_applicable"]:
             scores[DRAFT_KEY] = M.numeric_match(res.info["draft"], q.answer)
         if jc.get("faithfulness"):
@@ -206,6 +229,7 @@ def run(
             "latency_s": res.latency_s,
             "stage_latency_s": res.stage_latency_s,
             "info": res.info,
+            "retrieval_only": retrieval_only,
         }
 
     with ThreadPoolExecutor(max_workers=workers) as pool:
@@ -218,7 +242,9 @@ def run(
         by_type[t] = {
             "n": len(sub),
             "page_recall@5": sum(r["scores"]["page_recall@5"] for r in sub) / len(sub),
-            "correct": sum(r["verdict"] == "correct" for r in sub) / len(sub),
+            "correct": (
+                None if retrieval_only else sum(r["verdict"] == "correct" for r in sub) / len(sub)
+            ),
         }
     agg["by_question_type"] = by_type
 
@@ -272,10 +298,17 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument(
         "--no-faithfulness", action="store_true", help="skip the Sonnet faithfulness judge"
     )
+    p.add_argument(
+        "--retrieval-only",
+        action="store_true",
+        help="retrieval metrics only: no generation, no judge (dev tuning, ADR 0030)",
+    )
     a = p.parse_args(argv)
     if a.split == "test" and a.limit:
         sys.exit("test runs are full runs only")
-    rec = run(a.config, a.split, a.limit, a.workers, not a.no_faithfulness)
+    if a.split == "test" and a.retrieval_only:
+        sys.exit("retrieval-only runs are for dev tuning")
+    rec = run(a.config, a.split, a.limit, a.workers, not a.no_faithfulness, a.retrieval_only)
     m = rec["metrics"]
     show = [
         "n",
