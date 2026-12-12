@@ -26,9 +26,10 @@ router:
 verifier:
   enabled: true
   model: claude-haiku-5-5        # claim split
-  entail_model: claude-haiku-5-5 # OPEN_QUESTIONS #5 (pending)
+  entail_model: claude-haiku-5-5 # ADR 0026
   retries: 1
 facts:
   policy: original        # value as first reported
 judge:
+  faithfulness: true      # ADR 0025 (eval-side, Sonnet)
   model: claude-sonnet-5-5

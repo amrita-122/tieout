@@ -28,4 +28,5 @@ verifier:
 facts:
   policy: original        # value as first reported
 judge:
+  faithfulness: true      # ADR 0025 (eval-side, Sonnet)
   model: claude-sonnet-5-5

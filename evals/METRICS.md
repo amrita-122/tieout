@@ -34,3 +34,8 @@ A retrieved chunk is **relevant** when its (document, 0-based page) is one of th
 - **$/query** = query embedding + generation. It excludes judge calls and the one-off index build, which are reported separately as `usd_judge_total` and `usd_index_build`.
 - **Latency** = wall time per question for embed, retrieve and generate, excluding the judge. Reported as p50 and p95. Runs use parallel workers, so latency includes some contention, and comparisons are fair only at the same worker count.
 - **Prices:** listed in `src/tieout/llm/pricing.py`.
+
+## Stage 3 additions (ADR 0025)
+- **Faithfulness** (opt-in, `judge.faithfulness: true`): Sonnet 5.5 splits the answer into atomic claims and labels each supported / unsupported against the context the pipeline showed (facts block + retrieved excerpts). Per answer: supported / total claims. Answers with no claims (abstentions, refusals) are excluded; `faithfulness_n` counts the scored answers. `faithfulness_draft` scores the pre-verifier draft of the same run. Code: `src/tieout/evals/faithfulness.py`. Not calibrated by the correctness labels.
+- **Numeric match before verifier**: the numeric-match metric above, applied to the pre-verifier draft (`info["draft"]`) of the same run.
+- **$/query (all)** (`usd_per_query_all`): every pipeline-side call per query (router, verifier, query transforms, embedding, generation); judge calls and the index build are excluded. `usd_per_query` keeps its definition above.
