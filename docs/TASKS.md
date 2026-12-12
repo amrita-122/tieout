@@ -259,6 +259,9 @@ Status: not started
 
 ## Session log
 <!-- newest first: YYYY-MM-DD — what was done — result/metric -->
+- 2026-12-11 — **Document metadata backfill** from the cached companyfacts (no new SEC requests, `facts/backfill.py`): 71/72 10-K/10-Q docs now have accession, filed date and period end, each written only when exactly one filing matches and its fiscal period end date appears on the document's cover page. 38,199 facts linked to their document. Existing values never overwritten.
+  - **Finding:** ULTABEAUTY_2023_10K's own FinanceBench link is the 10-K filed in 2023 (Ulta's fiscal 2022, ended Jan 2023), so its `fiscal_period` "FY2023" (from the file name) is probably one year off. Left unchanged and reported; it matters for the year pre-filter and fact lookups on Ulta questions.
+  - 8-Ks and earnings releases (12 docs) skipped: no XBRL fiscal tags to match.
 - 2026-12-11 — Self-review fixes in the verifier: a small bare number can no longer "match" a large fact (no unit guessing under 3 significant digits, none for uncited facts); a mismatch is corrected only when exactly one cited value fits (percent ↔ calculation); form names, Item/Note/page references and days of the month are not treated as numbers; router table search is a separate toggle (off). 154 tests pass.
 - 2026-12-11 — **Router, verifier, output contract, stage-3 pipeline** (code + offline tests; no paid runs):
   - `pipelines/verified.py`: route → `get_fact` + calculator (F#/K# ids in a `<facts>` block) → row-2 retrieval with citation ids → draft → verifier (split, numeric recompute, batched entailment, citation check, final ⚠ sweep) → 1 retry → abstain with what was searched. Returns a validated `Answer`.
