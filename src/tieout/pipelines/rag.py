@@ -7,7 +7,7 @@ Every technique is a toggle, so each ablation row is one config file:
   retrieval.prefilter        entity/year SQL pre-filters from the question (relaxed if empty)
   retrieval.query_transform  none | rewrite | multi_query | hyde | decompose | route
   retrieval.two_stage        {docs, pages, second_weight}: doc → page → chunk
-  retrieval.rerank           {model, top_n}: bge cross-encoder on CPU over the top_n (ADR 0019)
+  retrieval.rerank           {model, top_n, before_two_stage}: bge cross-encoder on CPU (ADR 0019)
   retrieval.return_parents   child hits are replaced by their parent chunk (parent–child)
   context.assembly           false: plain prompt; true: dedupe, budget, ordering, citations
   generation.context_headers show each chunk's context header to the model
@@ -115,6 +115,11 @@ class RagPipeline:
             lists.append(dense_search(s, vecs[0], index_version=iv, k=n, filters=tf, ef_search=ef))
         return lists
 
+    def _rerank(self, question: str, hits: list[Retrieved], rr: dict[str, Any]) -> list[Retrieved]:
+        return rerank(
+            question, hits, model=rr["model"], top_n=rr.get("top_n", 30), cache=self.rerank_cache
+        )
+
     def retrieve(
         self, question: str, tr: Transformed, vecs: list[list[float]]
     ) -> tuple[list[Retrieved], dict[str, Any]]:
@@ -140,21 +145,18 @@ class RagPipeline:
                 if hits:
                     info["relaxed"] = i
                     break
-            if two:
-                hits = doc_page_chunk(
-                    hits,
-                    docs=two.get("docs", 3),
-                    pages=two.get("pages", 10),
-                    second_weight=two.get("second_weight", 0.5),
-                )
-        if rr:  # CPU cross-encoder, outside the DB transaction
-            hits = rerank(
-                question,
+        first = bool(rr and rr.get("before_two_stage"))
+        if rr and first:  # CPU cross-encoder, outside the DB transaction
+            hits = self._rerank(question, hits, rr)
+        if two:
+            hits = doc_page_chunk(
                 hits,
-                model=rr["model"],
-                top_n=rr.get("top_n", 30),
-                cache=self.rerank_cache,
+                docs=two.get("docs", 3),
+                pages=two.get("pages", 10),
+                second_weight=two.get("second_weight", 0.5),
             )
+        if rr and not first:
+            hits = self._rerank(question, hits, rr)
         if not parents:
             return hits[:keep], info
         with self.session() as s, s.begin():
