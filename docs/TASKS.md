@@ -91,13 +91,13 @@ Retrieval (one config toggle + one ablation row + one commit each, tuned on dev)
 Status: in progress (branch `stage-3-facts-verifier`, cut from stage 2; ADR 0022)
 
 - [x] Facts table migration (`4c1f00124a9c`, ADR 0023). XBRL companyfacts loader with rate limiting and caching (`facts/xbrl.py`, ADR 0024).
-- [ ] Concept alias map, hand-maintained and tested.
-- [ ] Period normalization:
-  - [ ] 3-month vs YTD durations
-  - [ ] instant vs duration facts
-  - [ ] non-calendar fiscal years
-- [ ] `get_fact` tool returning value + provenance, or not_found.
-- [ ] `calculator` tool (Python, no LLM math) returning the result + the formula used.
+- [x] Concept alias map, hand-maintained and tested (`facts/aliases.py`, 31 concepts / 57 tags, mirrored into `concept_aliases`).
+- [x] Period normalization (`facts/periods.py`):
+  - [x] 3-month vs YTD durations
+  - [x] instant vs duration facts
+  - [x] non-calendar fiscal years
+- [x] `get_fact` tool returning value + provenance, or not_found (`facts/tools.py`).
+- [x] `calculator` tool (Python, no LLM math) returning the result + the formula used (`facts/tools.py`).
 - [ ] Router:
   - narrative → retrieval
   - numeric → facts + calculator
@@ -259,6 +259,11 @@ Status: not started
 
 ## Session log
 <!-- newest first: YYYY-MM-DD — what was done — result/metric -->
+- 2026-12-11 — **Facts tools:** alias map, period normalization, `get_fact`, `calculator`. 124 tests pass.
+  - Spot checks: 16/16 known values right, including Nike FY2023 (Jun–May) $51,217M, Best Buy FY2023 (ends 2023-01-28) $46,298M, Foot Locker FY2022 (ends Jan 2023) $8,759M, Pfizer Q2 2023 3-month $12,734M vs 6-month $31,015M.
+  - FY2022 coverage over 32 companies: Revenue, NetIncome, TotalAssets, OperatingCashFlow, EPSDiluted 32/32; OperatingIncome 26; CapEx 29; CostOfRevenue 25; Inventory 22→25 with added aliases; LongTermDebt 23; GrossProfit 16 (many filers don't report a gross-profit line). Banks have no current assets/COGS.
+  - Implementation choices: fiscal period end dates come from each company's own 10-K/10-Q tags (no calendar inference); default policy returns the value as first reported, with `policy="latest"` and `as_reported_in=<accession>`; Q4 3-month values are not derived (the calculator does that, visibly); near-miss tags are deliberately not aliased.
+  - Commit history rewritten to drop the Claude co-author trailer (user request); old→new SHAs in `evals/REWRITTEN_SHAS.md`; `backup/*` branches kept; remote not force-pushed.
 - 2026-12-11 — **Facts loaded:** 33 SEC requests (tickers + 32 companyfacts, ≤5/s, cached in `data/raw/sec/`); 897,430 facts for 32/32 companies, every entityName verified; spot check 3M FY2022 Revenues = $34,229M (10-K 0000066740-23-000014). Later filings' restatements kept as separate rows (e.g. 3M FY2022 revenue shows $26,161M in the FY2024 10-K after the Solventum spin-off). Implementation: hand-maintained ticker map with fallback CIKs for Activision (delisted), Block (ticker now XYZ), Foot Locker.
 - 2026-12-11 — Stage order changed (ADR 0022): stage 3 starts now on row-2 retrieval; stage-2 retrieval rows resume later.
 - 2026-12-10 — **Stage 2 dev runs** (approved spend; total ≈ $1.83 of ≈ $2.04, index builds included):
