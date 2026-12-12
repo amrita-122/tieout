@@ -41,6 +41,14 @@ _MONTH_BEFORE = re.compile(
     r"\b(?:jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\.?\s*$", re.I
 )
 _FORM_AFTER = re.compile(r"^-?[A-Z](?![a-z])")  # 10-K, 10-Q, 8-K, S-1
+# dates (2017-01-31, 12/31/2017, 31.12.2017) are masked before numbers are read
+_DATES = re.compile(
+    r"\b\d{4}-\d{1,2}-\d{1,2}\b|\b\d{1,2}/\d{1,2}/\d{2,4}\b|\b\d{1,2}\.\d{1,2}\.\d{4}\b"
+)
+_DURATION_AFTER = re.compile(
+    r"^(?:-|\s)?(?:year|yr|month|week|day|quarter|point|basis)s?\b", re.I
+)  # "3-year average", "5 days", "2 points"
+_OPERATOR_BEFORE = re.compile(r"[×x*/÷]\s*$")  # "× 100", "/ 2" inside a shown formula
 
 
 @dataclass(frozen=True)
@@ -63,6 +71,7 @@ class Written:
 def parse_numbers(text: str, *, skip_years: bool = True) -> list[Written]:
     """Numbers as written in `text`. Bare 4-digit years and citation ids are skipped."""
     out = []
+    text = _DATES.sub(lambda m: " " * len(m.group(0)), text)  # same offsets, no digits
     for m in NUM.finditer(text):
         raw = m.group("num")
         plain = raw.replace(",", "")
@@ -102,6 +111,10 @@ def _not_a_quantity(text: str, start: int, end: int, plain: str) -> bool:
     if after.startswith("-") and _FORM_AFTER.match(after):
         return True
     if _REF_BEFORE.search(before):
+        return True
+    if _DURATION_AFTER.match(text[end : end + 10]):
+        return True
+    if _OPERATOR_BEFORE.search(before):
         return True
     return "." not in plain and int(plain) <= 31 and bool(_MONTH_BEFORE.search(before))
 

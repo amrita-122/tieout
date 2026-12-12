@@ -259,6 +259,8 @@ Status: not started
 
 ## Session log
 <!-- newest first: YYYY-MM-DD — what was done — result/metric -->
+- 2026-12-12 — **Run 16, + claim verifier (dev):** no gain. Numeric match 0.885 before and after; faithfulness 0.891 (draft) → 0.873 (final); correct 0.653 vs run 15's 0.707 (within noise); abstained 0.227 (4 verifier abstentions); $/query (all) doubles to $0.00188; p95 10.5 → 25.0 s. Verifier cost itself ≈ $0.062/75 q (split $0.048, entail $0.014).
+  - **Bug found:** 10 of 11 "corrections" damaged correct answers: dates (12/31/2017, 2017-01-31), durations ("3-year") and formula constants ("× 100") were read as amounts and rewritten to fact values. ⚠ appeared in 57/75 answers. Fixed: dates masked, durations and formula constants skipped, corrections only for the same kind of quantity within 2× of the target, amount-free numeric claims checked as text. Offline replay on run 16's stored claims: 0 damaging corrections remain. Rerun needs approval (≈ $1.75).
 - 2026-12-12 — **Run 15, facts route + calculator (dev):** numeric match 0.269 → **0.885** [0.73, 1.00], correct 0.387 → **0.707** [0.60, 0.80] vs the stage-3 base (intervals don't overlap); abstained 0.49 → 0.15; faithfulness 0.900. By type: metrics-generated questions 0.92 correct. $/query (all) $0.00095, p95 10.5 s. Page R@5 0.46 (router sub-questions change retrieval slightly).
   - Before it: a facts-route attempt crashed on a 9-fact plan (schema cap made the SDK raise); fixed by moving list caps into code + a provider safety net.
   - The verifier run (16) then failed: **Anthropic credit balance too low**. Not logged; partial spend.

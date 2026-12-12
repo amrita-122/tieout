@@ -141,18 +141,34 @@ def _number_in_text(w: Written, text: str) -> bool:
 def _correction_target(
     w: Written, ref_vals: list[tuple[str, Decimal]]
 ) -> tuple[str, Decimal] | None:
-    """The one cited value a mismatched number should be corrected to, if unambiguous.
+    """The one cited value a mismatched number should be corrected to, if it is safe.
 
-    Percentages are corrected only from calculations; amounts from facts or
-    calculations. Two or more candidates → no correction (the claim gets ⚠).
+    Only the same kind of quantity is corrected: a percentage from a calculation; an
+    amount (currency, scale word or 3+ significant digits) from a fact or calculation.
+    The written value must be within a factor of 2 of the target at some unit reading,
+    so a threshold ("below 1.0") or a count is never rewritten into a fact value.
+    Anything else, or two candidates, → no correction (the claim gets ⚠).
     """
     if w.percent:
         cands = [(i, v) for i, v in ref_vals if i.startswith("K")]
-    else:
+    elif w.currency or w.scale != 1 or significant_digits(w) >= 3:
         cands = [(i, v) for i, v in ref_vals if i.startswith("F")] or [
             (i, v) for i, v in ref_vals if i.startswith("K")
         ]
-    return cands[0] if len(cands) == 1 else None
+    else:
+        return None
+    if len(cands) != 1:
+        return None
+    fid, val = cands[0]
+    readings = [abs(w.value)]
+    if w.percent:
+        readings.append(abs(w.value) / 100)
+    elif w.scale == 1:
+        readings += [abs(w.value) * Decimal(10) ** k for k in (3, 6, 9)]
+    tv = abs(val)
+    if tv == 0 or not any(tv / 2 <= r <= tv * 2 for r in readings):
+        return None
+    return fid, val
 
 
 def check_numeric(
@@ -308,7 +324,10 @@ def verify(
         note = "claim not an exact quote of the answer" if sc.quote not in answer else None
         if sc.core and core_idx is None:
             core_idx = len(claims)
-        if sc.kind == "narrative":
+        kind = sc.kind
+        if kind != "narrative" and not parse_numbers(sc.quote):
+            kind = "narrative"  # no amount left (dates, durations skipped): check as text
+        if kind == "narrative":
             narrative.append((len(claims), sc.quote, refs))
             claims.append(
                 Claim(

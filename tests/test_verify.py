@@ -393,3 +393,37 @@ def test_too_many_facts_falls_back() -> None:
     assert len(validate(Plan(route="multi_period", facts=facts[:9])).facts) == 9
     many = Plan(route="narrative", sub_questions=[str(i) for i in range(7)])
     assert len(validate(many).sub_questions) == 4
+
+
+def test_dates_durations_and_formula_constants_are_never_corrected() -> None:
+    ev = _evidence()
+    ev.facts["F3"] = _fact("F3", "87896000000")
+    for claim in (
+        "Total assets were $87,896 million at 12/31/2017 [F3]",
+        "Total assets at 2017-12-31: $87,896 million [F3]",
+        "Growth: [K1] = 9.6, computed as (a − b) / b × 100",
+    ):
+        st, _, corr, _ = check_numeric(claim, ["F3", "K1"] if "K1" in claim else ["F3"], ev)
+        assert corr is None and st == "verified", claim
+    assert parse_numbers("The 3-year average and 5 days later, 2 points up") == []
+
+
+def test_threshold_is_flagged_not_rewritten() -> None:
+    st, _, corr, _ = check_numeric("That is below 1.0 [K1]", ["K1"], _evidence())
+    assert st == "unverified" and corr is None
+
+
+def test_numeric_claim_without_amounts_is_checked_as_text() -> None:
+    split = {
+        "claims": [
+            {
+                "quote": "The 3-year average margin rose [C1]",
+                "kind": "comparative",
+                "refs": ["C1"],
+                "core": True,
+            }
+        ]
+    }
+    llm = ScriptedLLM({"_Split": [split], "_Entail": [{"verdicts": ["yes"]}]})
+    v = verify("The 3-year average margin rose [C1].", "q", _evidence(), llm, "m", CostMeter())
+    assert v.claims[0].kind == "narrative" and v.claims[0].status == "verified"
