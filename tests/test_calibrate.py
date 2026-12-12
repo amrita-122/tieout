@@ -46,3 +46,43 @@ def test_prepare_and_score(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> N
 def test_prepare_refuses_test_split() -> None:
     with pytest.raises(AssertionError):
         calibrate.prepare(runs=("run_3_naive_test.jsonl",))
+
+
+def test_faithfulness_context_and_score() -> None:
+    from typing import Any
+
+    from pydantic import BaseModel
+
+    from tieout.evals.faithfulness import context_text, faithfulness
+    from tieout.llm.base import LLMResponse, Usage
+
+    info = {
+        "answer": {
+            "facts": [
+                {
+                    "id": "F1",
+                    "entity": "Nike",
+                    "concept": "Revenue",
+                    "period": "FY2023",
+                    "value": "51217000000",
+                    "unit": "USD",
+                }
+            ],
+            "calculations": [{"id": "K1", "formula": "(a - b) / b * 100 = 9.6"}],
+        }
+    }
+    ctx = context_text([{"content": "Revenue rose.", "doc_name": "NIKE", "page_no": 3}], info)
+    assert "[F1] Nike Revenue FY2023" in ctx and '<document id="C1" source="NIKE" page="3">' in ctx
+
+    class LLM:
+        def parse(self, *, schema: type[BaseModel], model: str, **kw: Any) -> Any:
+            out = {
+                "claims": [
+                    {"claim": "a", "label": "supported"},
+                    {"claim": "b", "label": "unsupported"},
+                ]
+            }
+            return schema.model_validate(out), LLMResponse("", Usage(model=model))
+
+    score, n, _ = faithfulness(LLM(), "m", "answer", ctx)  # type: ignore[arg-type]
+    assert (score, n) == (0.5, 2)

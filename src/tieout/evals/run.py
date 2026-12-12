@@ -23,6 +23,7 @@ import yaml
 from tieout.config import DERIVED_DIR, EVALS_DIR, REPO_ROOT, get_settings
 from tieout.db import EvalRunRow, session_factory
 from tieout.evals import metrics as M
+from tieout.evals.faithfulness import context_text, faithfulness
 from tieout.evals.financebench import Question, load_questions
 from tieout.evals.judge import judge
 from tieout.evals.split import file_sha256, load_split
@@ -42,6 +43,7 @@ PIPELINES: dict[str, Any] = {
     "verified": VerifiedPipeline,
 }
 DRAFT_KEY = "numeric_match_draft"  # same metric on the pre-verifier draft (stage 3)
+FAITH_KEYS = ("faithfulness", "faithfulness_draft")  # OPEN_QUESTIONS #20, opt-in
 
 
 def build_index(cfg: dict[str, Any], meter: CostMeter) -> dict[str, int]:
@@ -91,7 +93,7 @@ def score_question(q: Question, answer: str, pages: list[M.Page]) -> dict[str, A
 def aggregate(rows: list[dict[str, Any]], meter: CostMeter) -> dict[str, Any]:
     n = len(rows)
     out: dict[str, Any] = {"n": n}
-    skip = ("numeric_applicable", "numeric_match", DRAFT_KEY)
+    skip = ("numeric_applicable", "numeric_match", DRAFT_KEY, *FAITH_KEYS)
     keys = [k for k in rows[0]["scores"] if k not in skip]
     for k in keys:
         vals = [r["scores"][k] for r in rows]
@@ -112,6 +114,12 @@ def aggregate(rows: list[dict[str, Any]], meter: CostMeter) -> dict[str, Any]:
         out["numeric_match_before_verifier"] = sum(draft) / len(draft)
         out["numeric_match_before_verifier_n"] = len(draft)
 
+    for fk in FAITH_KEYS:
+        vals = [r["scores"][fk] for r in rows if r["scores"].get(fk) is not None]
+        if vals:
+            out[fk] = sum(vals) / len(vals)
+            out[f"{fk}_n"] = len(vals)
+
     verdicts = [r["verdict"] for r in rows]
     judged = [v for v in verdicts if v is not None]
     out["judge_failures"] = n - len(judged)
@@ -125,9 +133,11 @@ def aggregate(rows: list[dict[str, Any]], meter: CostMeter) -> dict[str, Any]:
     per_q_stages = ("embed_query", "generate")
     out["usd_per_query"] = sum(meter.total_usd(s) for s in per_q_stages) / n
     # every pipeline-side call (route, verifier, transforms too); judge and index excluded
-    pipeline_stages = [s for s in meter.by_stage if s not in ("judge", "embed_index")]
+    pipeline_stages = [
+        s for s in meter.by_stage if s not in ("judge", "judge_faithfulness", "embed_index")
+    ]
     out["usd_per_query_all"] = sum(meter.total_usd(s) for s in pipeline_stages) / n
-    out["usd_judge_total"] = meter.total_usd("judge")
+    out["usd_judge_total"] = meter.total_usd("judge") + meter.total_usd("judge_faithfulness")
     out["usd_index_build"] = meter.total_usd("embed_index")
     out["usd_total"] = meter.total_usd()
     out["cost_by_stage"] = meter.summary()
@@ -164,6 +174,19 @@ def run(config_path: Path, split: str, limit: int | None, workers: int) -> dict[
         scores = score_question(q, res.answer, pages)
         if "draft" in res.info and scores["numeric_applicable"]:
             scores[DRAFT_KEY] = M.numeric_match(res.info["draft"], q.answer)
+        if jc.get("faithfulness"):
+            ctx = context_text(res.retrieved, res.info)
+            fa, _, fu = faithfulness(llm, jc["model"], res.answer, ctx, jc.get("effort"))
+            meter.add("judge_faithfulness", fu)
+            scores["faithfulness"] = fa
+            draft = res.info.get("draft")
+            if draft is not None:
+                if draft == res.answer:
+                    scores["faithfulness_draft"] = fa
+                else:
+                    fd, _, fu2 = faithfulness(llm, jc["model"], draft, ctx, jc.get("effort"))
+                    meter.add("judge_faithfulness", fu2)
+                    scores["faithfulness_draft"] = fd
         return {
             "id": q.id,
             "question_type": q.question_type,
@@ -257,6 +280,8 @@ def main(argv: list[str] | None = None) -> None:
         "numeric_n",
         "numeric_match",
         "numeric_match_before_verifier",
+        "faithfulness",
+        "faithfulness_draft",
         "correct",
         "correct_ci95",
         "abstained",
