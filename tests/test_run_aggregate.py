@@ -1,10 +1,12 @@
 """eval run aggregation: retrieval-only runs report no judge metrics (ADR 0030)."""
 
+from typing import Any
+
 from tieout.evals.run import aggregate
 from tieout.llm.base import CostMeter
 
 
-def _row(verdict: str | None, retrieval_only: bool) -> dict:
+def _row(verdict: str | None, retrieval_only: bool) -> dict[str, Any]:
     scores = {"page_recall@5": 1.0, "numeric_applicable": False, "numeric_match": None}
     return {
         "scores": scores,

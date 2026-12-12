@@ -7,6 +7,7 @@ Every technique is a toggle, so each ablation row is one config file:
   retrieval.prefilter        entity/year SQL pre-filters from the question (relaxed if empty)
   retrieval.query_transform  none | rewrite | multi_query | hyde | decompose | route
   retrieval.two_stage        {docs, pages, second_weight}: doc → page → chunk
+  retrieval.rerank           {model, top_n}: bge cross-encoder on CPU over the top_n (ADR 0019)
   retrieval.return_parents   child hits are replaced by their parent chunk (parent–child)
   context.assembly           false: plain prompt; true: dedupe, budget, ordering, citations
   generation.context_headers show each chunk's context header to the model
@@ -33,6 +34,7 @@ from tieout.retrieval.dense import Filters, Retrieved, dense_search
 from tieout.retrieval.filters import extract, relaxations
 from tieout.retrieval.fts import fts_search
 from tieout.retrieval.fusion import rrf
+from tieout.retrieval.rerank import ScoreCache, rerank
 from tieout.retrieval.transforms import Transformed, transform
 from tieout.retrieval.two_stage import doc_page_chunk
 
@@ -89,6 +91,7 @@ class RagPipeline:
         self.embedder = embedder
         self.meter = meter
         self.session = session_factory()
+        self.rerank_cache = ScoreCache() if self.rc.get("rerank") else None
         with self.session() as s:
             self.entities = [(r[0], r[1]) for r in s.execute(select(EntityRow.id, EntityRow.name))]
 
@@ -118,9 +121,10 @@ class RagPipeline:
         rc = self.rc
         k = rc["k"]
         two = rc.get("two_stage")
+        rr = rc.get("rerank")
         parents = rc.get("return_parents", False)
         many = len(vecs) > 1 or rc.get("mode", "dense") != "dense" or tr.table_search
-        n = rc.get("candidates", 50) if (parents or many or two) else k
+        n = rc.get("candidates", 50) if (parents or many or two or rr) else k
         info: dict[str, Any] = {}
         tries: list[Filters | None] = [None]
         if rc.get("prefilter"):
@@ -143,8 +147,18 @@ class RagPipeline:
                     pages=two.get("pages", 10),
                     second_weight=two.get("second_weight", 0.5),
                 )
-            hits = expand_parents(s, hits, keep) if parents else hits[:keep]
-        return hits, info
+        if rr:  # CPU cross-encoder, outside the DB transaction
+            hits = rerank(
+                question,
+                hits,
+                model=rr["model"],
+                top_n=rr.get("top_n", 30),
+                cache=self.rerank_cache,
+            )
+        if not parents:
+            return hits[:keep], info
+        with self.session() as s, s.begin():
+            return expand_parents(s, hits, keep), info
 
     # ------------------------------------------------------------------ run
 

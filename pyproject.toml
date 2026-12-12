@@ -20,6 +20,7 @@ dependencies = [
     "pymupdf>=2.2",
     "pypdfium2>=5.15.2",
     "pyyaml>=6.0.4",
+    "sentence-transformers>=6.3.0",
     "sqlalchemy>=2.1.10",
     "tiktoken>=0.14.0",
     "torch>=2.15.0",
