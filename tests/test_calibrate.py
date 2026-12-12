@@ -100,3 +100,12 @@ def test_score_skips_a_sheet_name_line(tmp_path: Path, monkeypatch: pytest.Monke
     monkeypatch.setattr(calibrate, "RESULTS", res)
     out = calibrate.score()
     assert out["n"] == 2 and out["agreement"] == 0.5
+
+
+def test_run_does_not_shadow_the_faithfulness_judge() -> None:
+    import inspect
+
+    from tieout.evals import run as run_mod
+
+    assert "faithfulness" not in inspect.signature(run_mod.run).parameters
+    assert callable(run_mod.faithfulness)

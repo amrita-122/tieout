@@ -145,10 +145,10 @@ def aggregate(rows: list[dict[str, Any]], meter: CostMeter) -> dict[str, Any]:
 
 
 def run(
-    config_path: Path, split: str, limit: int | None, workers: int, faithfulness: bool = True
+    config_path: Path, split: str, limit: int | None, workers: int, with_faithfulness: bool = True
 ) -> dict[str, Any]:
     cfg = yaml.safe_load(config_path.read_text())
-    if not faithfulness and cfg.get("judge", {}).get("faithfulness"):
+    if not with_faithfulness and cfg.get("judge", {}).get("faithfulness"):
         cfg["judge"]["faithfulness"] = False  # --no-faithfulness; the logged config shows it
     settings = get_settings()
     meter = CostMeter()
