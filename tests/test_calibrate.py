@@ -108,4 +108,4 @@ def test_run_does_not_shadow_the_faithfulness_judge() -> None:
     from tieout.evals import run as run_mod
 
     assert "faithfulness" not in inspect.signature(run_mod.run).parameters
-    assert callable(run_mod.faithfulness)
+    assert callable(vars(run_mod)["faithfulness"])
