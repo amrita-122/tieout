@@ -27,7 +27,7 @@ from tieout.pipelines.naive import PipelineResult
 from tieout.pipelines.rag import RagPipeline
 from tieout.pipelines.router import OUT_OF_SCOPE, REFUSAL, Plan, route
 from tieout.retrieval.context import assemble
-from tieout.retrieval.transforms import Transformed
+from tieout.retrieval.transforms import Transformed, transform
 from tieout.verify.contract import Answer, CalcRef, Citation, Claim, FactRef
 from tieout.verify.verifier import Evidence, verify
 
@@ -165,7 +165,20 @@ class VerifiedPipeline(RagPipeline):
 
         texts = [question, *plan.sub_questions[:4]]
         table = bool(self.router_cfg.get("table_search")) and plan.route != "narrative"
-        tr = Transformed(texts, texts, table_search=table)
+        kind = self.rc.get("query_transform", "none")
+        if kind == "none":
+            tr = Transformed(texts, texts, table_search=table)
+        else:  # stage-2 transform (e.g. multi-query), plus the router's sub-questions
+            model = self.rc.get("transform_model", gc["model"])
+            base = transform(question, kind, self.llm, model, self.meter)
+            info["transform"] = base.detail
+            subs = [t for t in plan.sub_questions[:4] if t not in base.dense_texts]
+            tr = Transformed(
+                base.dense_texts + subs,
+                base.lexical_texts + subs,
+                table_search=table or base.table_search,
+            )
+            texts = tr.dense_texts
         vecs, eu = self.embedder.embed(tr.dense_texts)
         self.meter.add("embed_query", eu)
         ranked, rinfo2 = self.retrieve(question, tr, vecs)

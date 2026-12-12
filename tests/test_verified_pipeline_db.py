@@ -34,6 +34,7 @@ class FakeEmbedder:
         self.vec = vec
 
     def embed(self, texts: list[str]) -> tuple[list[list[float]], Usage]:
+        self.texts = list(texts)
         return [self.vec for _ in texts], Usage(model="fake")
 
 
@@ -55,6 +56,8 @@ class PipeLLM:
             out: Any = self.plan
         elif schema.__name__ == "_Split":
             out = self.splits.pop(0)
+        elif schema.__name__ == "_Queries":
+            out = {"queries": ["Nike paraphrase one", "Nike paraphrase two"]}
         else:
             n = user.count("Claim ") // 2 or 1
             out = {"verdicts": ["yes"] * n}
@@ -79,10 +82,10 @@ def ready() -> list[float]:
     return list(vec)
 
 
-def _pipe(llm: PipeLLM, vec: list[float]) -> Any:
+def _pipe(llm: PipeLLM, vec: list[float], cfg: dict[str, Any] | None = None) -> Any:
     from tieout.pipelines.verified import VerifiedPipeline
 
-    return VerifiedPipeline(CFG, llm, FakeEmbedder(vec), CostMeter())  # type: ignore[arg-type]
+    return VerifiedPipeline(cfg or CFG, llm, FakeEmbedder(vec), CostMeter())  # type: ignore[arg-type]
 
 
 def test_numeric_route_uses_facts_and_corrects_draft(ready: list[float]) -> None:
@@ -137,3 +140,16 @@ def test_core_failure_retries_then_abstains(ready: list[float]) -> None:
     assert res.answer.startswith("Not found in the filings.")
     assert "Searched:" in res.answer and res.info["verifier"]["retries"] == 1
     assert llm.calls.count("complete") == 2
+
+
+def test_query_transform_adds_router_sub_questions(ready: list[float]) -> None:
+    cfg = CFG | {"retrieval": CFG["retrieval"] | {"query_transform": "multi_query"}}
+    plan = {"route": "narrative", "sub_questions": ["Nike FY2023 risk factors"]}
+    split = {"claims": [{"quote": "Nike lists risks", "kind": "narrative", "refs": ["C1"]}]}
+    llm = PipeLLM(plan, ["Nike lists risks [C1]."], [split])
+    pipe = _pipe(llm, ready, cfg)
+    res = pipe.run("What risks does Nike list?")
+    assert llm.calls[:2] == ["Plan", "_Queries"]
+    assert "Nike paraphrase one" in res.info["transform"]["queries"]
+    embedded = pipe.embedder.texts  # transform queries first, then router sub-questions
+    assert "Nike paraphrase two" in embedded and embedded[-1] == "Nike FY2023 risk factors"
