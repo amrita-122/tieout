@@ -1,0 +1,32 @@
+# Stage-2 row: + context assembly (dedupe, 8 chunks, 6k-token budget, edges order, citation ids, delimiters) on prefilter + multi-query + two-stage. No parent expansion: parent-child left the stack (run 7).
+name: context-assembly
+pipeline: rag
+index_version: struct-v1
+index:
+  builder: structured
+  parser: docling
+  size: 384
+  table_tokens: 400
+  context_headers: true
+  parent_child: false
+retrieval:
+  mode: dense
+  prefilter: true
+  k: 5
+  query_transform: multi_query
+  candidates: 50
+  two_stage:
+    docs: 3
+    pages: 10
+    second_weight: 0.5
+generation:
+  model: claude-haiku-5-5
+  max_tokens: 4096
+  context_headers: true
+judge:
+  model: claude-sonnet-5-5
+context:
+  assembly: true
+  k: 8
+  budget_tokens: 6000
+  order: edges
