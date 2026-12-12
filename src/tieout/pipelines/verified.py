@@ -7,6 +7,8 @@ finished, ADR 0022) and adds three toggles:
   router.enabled     route + plan fact lookups (off: every question is narrative)
   verifier.enabled   split / recompute / entail / cite-check the draft
   verifier.retries   regenerations allowed when the core claim fails (then abstain)
+  router.table_search  numeric routes add a table-only candidate list (off by default:
+                     it is the stage-2 "route" transform's technique, measured there)
 
 The model writes prose and chooses formulas; numbers come from `get_fact` and the
 calculator (ADR 0004). The draft is kept in `info["draft"]` so numeric match can be
@@ -162,7 +164,8 @@ class VerifiedPipeline(RagPipeline):
         t2 = time.perf_counter()
 
         texts = [question, *plan.sub_questions[:4]]
-        tr = Transformed(texts, texts, table_search=plan.route != "narrative")
+        table = bool(self.router_cfg.get("table_search")) and plan.route != "narrative"
+        tr = Transformed(texts, texts, table_search=table)
         vecs, eu = self.embedder.embed(tr.dense_texts)
         self.meter.add("embed_query", eu)
         ranked, rinfo2 = self.retrieve(question, tr, vecs)

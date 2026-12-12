@@ -34,6 +34,13 @@ NUM = re.compile(
     re.IGNORECASE,
 )
 _YEARISH = re.compile(r"^(19|20)\d{2}$")
+_REF_BEFORE = re.compile(
+    r"(?:\b(?:item|items|note|notes|part|page|pages|p\.|section|exhibit|rule|form)\s*)$", re.I
+)
+_MONTH_BEFORE = re.compile(
+    r"\b(?:jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\.?\s*$", re.I
+)
+_FORM_AFTER = re.compile(r"^-?[A-Z](?![a-z])")  # 10-K, 10-Q, 8-K, S-1
 
 
 @dataclass(frozen=True)
@@ -65,6 +72,8 @@ def parse_numbers(text: str, *, skip_years: bool = True) -> list[Written]:
         has_unit = m.group("cur") or m.group("pct") or m.group("scale")
         if skip_years and _YEARISH.match(plain) and not has_unit:
             continue
+        if not has_unit and _not_a_quantity(text, m.start("num"), m.end("num"), plain):
+            continue
         dec = len(plain.split(".")[1]) if "." in plain else 0
         shown = Decimal(plain)
         if m.group("neg") and m.group("neg") in "-−(":
@@ -84,6 +93,22 @@ def parse_numbers(text: str, *, skip_years: bool = True) -> list[Written]:
             )
         )
     return out
+
+
+def _not_a_quantity(text: str, start: int, end: int, plain: str) -> bool:
+    """Form names (10-K), item/note/page references, and days of the month."""
+    before = text[max(0, start - 12) : start]
+    after = text[end : end + 3]
+    if after.startswith("-") and _FORM_AFTER.match(after):
+        return True
+    if _REF_BEFORE.search(before):
+        return True
+    return "." not in plain and int(plain) <= 31 and bool(_MONTH_BEFORE.search(before))
+
+
+def significant_digits(w: Written) -> int:
+    digits = str(abs(w.shown)).replace(".", "").lstrip("0")
+    return len(digits.rstrip("0")) if "." not in str(w.shown) else len(digits)
 
 
 def matches(w: Written, target: Decimal, *, allow_unit_scales: bool = True) -> bool:

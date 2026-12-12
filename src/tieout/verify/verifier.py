@@ -28,7 +28,7 @@ from pydantic import BaseModel, Field
 
 from tieout.llm.base import CostMeter, LLMProvider
 from tieout.verify.contract import CalcRef, Citation, Claim, FactRef
-from tieout.verify.numeric import Written, matches, parse_numbers, rewrite
+from tieout.verify.numeric import Written, matches, parse_numbers, rewrite, significant_digits
 
 WARN = "⚠"
 
@@ -105,13 +105,37 @@ def check_citations(answer: str, ev: Evidence) -> tuple[str, list[str]]:
 
 
 def _number_in_text(w: Written, text: str) -> bool:
-    return any(matches(w, x.value, allow_unit_scales=True) for x in parse_numbers(text))
+    """The claim's number appears in the excerpt (same scale reading, no unit guessing)."""
+    return any(matches(w, x.value, allow_unit_scales=False) for x in parse_numbers(text))
+
+
+def _correction_target(
+    w: Written, ref_vals: list[tuple[str, Decimal]]
+) -> tuple[str, Decimal] | None:
+    """The one cited value a mismatched number should be corrected to, if unambiguous.
+
+    Percentages are corrected only from calculations; amounts from facts or
+    calculations. Two or more candidates → no correction (the claim gets ⚠).
+    """
+    if w.percent:
+        cands = [(i, v) for i, v in ref_vals if i.startswith("K")]
+    else:
+        cands = [(i, v) for i, v in ref_vals if i.startswith("F")] or [
+            (i, v) for i, v in ref_vals if i.startswith("K")
+        ]
+    return cands[0] if len(cands) == 1 else None
 
 
 def check_numeric(
     quote: str, refs: list[str], ev: Evidence
 ) -> tuple[str, list[str], str | None, str]:
-    """(status, checked_against, corrected_quote, note) for a numeric/comparative claim."""
+    """(status, checked_against, corrected_quote, note) for a numeric/comparative claim.
+
+    A number is verified when it matches a fact/calculation the claim cites (unit
+    readings allowed only for numbers with 3+ significant digits, so "4" never matches
+    $4.1B), or any known fact/calculation exactly at its written scale, or a number in
+    a cited excerpt. A mismatch with an unambiguous cited value is corrected.
+    """
     nums = parse_numbers(quote)
     if not nums:
         return "unverified", [], None, "no number found in claim"
@@ -121,9 +145,12 @@ def check_numeric(
     checked: list[str] = []
     notes: list[str] = []
     for w in nums:
-        hit = next((i for i, v in ref_vals if matches(w, v)), None)
+        loose = significant_digits(w) >= 3
+        hit = next((i for i, v in ref_vals if matches(w, v, allow_unit_scales=loose)), None)
         if hit is None:
-            hit = next((i for i, v in ev.all_numbers() if matches(w, v)), None)
+            hit = next(
+                (i for i, v in ev.all_numbers() if matches(w, v, allow_unit_scales=False)), None
+            )
         if hit is not None:
             statuses.append("verified")
             checked.append(hit)
@@ -134,12 +161,14 @@ def check_numeric(
             checked.append(c_hit)
             notes.append(f"{w.text} matches excerpt {c_hit}")
             continue
-        if ref_vals:  # it cites a fact/calculation but disagrees: correct to the fact
-            fid, val = ref_vals[0]
-            corrected = corrected.replace(w.text, rewrite(w, val), 1)
+        target = _correction_target(w, ref_vals)
+        if target is not None:
+            fid, val = target
+            fixed = rewrite(w, val)
+            corrected = corrected.replace(w.text, fixed, 1)
             statuses.append("corrected")
             checked.append(fid)
-            notes.append(f"{w.text} → {rewrite(w, val)} from {fid}")
+            notes.append(f"{w.text} → {fixed} from {fid}")
             continue
         statuses.append("unverified")
         notes.append(f"{w.text} not found in facts or cited excerpts")

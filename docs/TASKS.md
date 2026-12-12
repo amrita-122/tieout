@@ -259,6 +259,7 @@ Status: not started
 
 ## Session log
 <!-- newest first: YYYY-MM-DD — what was done — result/metric -->
+- 2026-12-11 — Self-review fixes in the verifier: a small bare number can no longer "match" a large fact (no unit guessing under 3 significant digits, none for uncited facts); a mismatch is corrected only when exactly one cited value fits (percent ↔ calculation); form names, Item/Note/page references and days of the month are not treated as numbers; router table search is a separate toggle (off). 154 tests pass.
 - 2026-12-11 — **Router, verifier, output contract, stage-3 pipeline** (code + offline tests; no paid runs):
   - `pipelines/verified.py`: route → `get_fact` + calculator (F#/K# ids in a `<facts>` block) → row-2 retrieval with citation ids → draft → verifier (split, numeric recompute, batched entailment, citation check, final ⚠ sweep) → 1 retry → abstain with what was searched. Returns a validated `Answer`.
   - Offline end-to-end tests on the real DB (scripted LLM, stored vectors): a wrong draft "$50.0 billion" for Nike FY2023 is corrected to "$51.2 billion [F1]" from XBRL; advice is refused without retrieval; an uncheckable core claim retries once, then abstains. 147 tests pass.

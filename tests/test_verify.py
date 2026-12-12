@@ -274,3 +274,46 @@ def test_verify_core_failure_and_entail_parse_failure() -> None:
     v = verify("Nike sells shoes [C1].", "q", _evidence(), llm, "m", CostMeter())
     assert v.core_failed and v.claims[0].status == "unsupported"
     assert "entailment: unclear" in (v.claims[0].note or "")
+
+
+# --- regressions from self-review --------------------------------------------------
+
+
+def test_small_bare_number_never_matches_a_big_fact() -> None:
+    ev = _evidence()
+    ev.facts["F3"] = _fact("F3", "4100000000")
+    st, ids, _, _ = check_numeric("Nike has 4 regions", [], ev)
+    assert st == "unverified" and ids == []
+    st, _, _, _ = check_numeric("Nike has 4 regions [F3]", ["F3"], ev)
+    assert st != "verified"  # 1 significant digit: no unit guessing even when cited
+
+
+def test_ambiguous_correction_is_not_applied() -> None:
+    ev = _evidence()
+    # a wrong percentage citing both a fact and a calculation: corrected only from K1
+    st, _, corr, _ = check_numeric("revenue $51.2 billion [F1], up 12% [K1]", ["F1", "K1"], ev)
+    assert (
+        st == "corrected" and corr == "revenue $51.2 billion [F1], up 10% [K1]"
+    )  # written precision
+    # a wrong amount citing two facts: ambiguous, so ⚠ instead of a guess
+    st, _, corr, _ = check_numeric("revenue was $60.0 billion [F1][F2]", ["F1", "F2"], ev)
+    assert st == "unverified" and corr is None
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "See the 10-K and Form 8-K.",
+        "Discussed in Item 7 and Note 12, page 45.",
+        "As of December 31, 2022 and May 28.",
+        "Part II, Section 3.",
+    ],
+)
+def test_references_and_dates_are_not_quantities(text: str) -> None:
+    assert parse_numbers(text) == []
+    assert sweep_numbers(text, []) == text
+
+
+def test_quantities_next_to_references_still_parse() -> None:
+    ws = parse_numbers("Item 7 shows revenue of $51.2 billion and 12 stores on May 28.")
+    assert [w.text for w in ws] == ["$51.2 billion", "12"]
