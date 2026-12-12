@@ -1,0 +1,21 @@
+# Stage-2 row: + metadata pre-filters (entity + fiscal year, SQL, relaxed if empty) on row 2
+name: prefilter
+pipeline: rag
+index_version: struct-v1
+index:
+  builder: structured
+  parser: docling          # ADR 0014 (OCR off)
+  size: 384                # text chunk budget (tokens, cl100k_base), within one page + section
+  table_tokens: 400        # table parts: row-group splits with repeated headers
+  context_headers: true    # "<company> | <doc type> <period> | <section> [| Table …] | page N"
+  parent_child: false
+retrieval:
+  mode: dense
+  prefilter: true
+  k: 5
+generation:
+  model: claude-haiku-5-5
+  max_tokens: 4096
+  context_headers: true
+judge:
+  model: claude-sonnet-5-5
