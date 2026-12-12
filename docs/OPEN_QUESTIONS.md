@@ -23,6 +23,13 @@ Most 10-Qs only say "no material changes to risk factors", so risk-factor diffs 
 Iterative index scans, used for filtered top-k, need pgvector 0.8 or later.
 - **Recommendation:** pin pgvector ≥ 0.8 locally and confirm RDS support before stage 8. Fallback: raise `ef_search` / over-fetch k.
 
+### 22. Verifier: which claims get ⚠ (stage 3)
+Run 17 (dev): the fixed verifier does no damage but adds no measurable gain (correct 0.693 vs 0.707, faithfulness 0.904 → 0.907) and puts ⚠ on 66 of 75 answers. 97 claims were "unsupported"; 69 of them cite nothing (the model's own reasoning, e.g. "gross margin isn't meaningful for a bank"), so they can never be checked. A warning on almost every answer tells the reader nothing.
+- **A. Keep as is.** Every unchecked claim gets ⚠. Strictest; noisy.
+- **B. ⚠ only on numbers and cited claims (recommended).** Numbers stay strict (the BRIEF invariant: no unverified number without ⚠). An uncited narrative claim gets no ⚠ but is shown as "reasoning, not from the filings" in the evidence panel. A cited claim the excerpts don't support still gets ⚠. Code-only change; check it by replaying run 17's stored verdicts (free), then one dev rerun (≈ $0.35 without faithfulness, ≈ $1.75 with).
+- **C. Have the generator cite or drop every claim.** A prompt change; more abstentions likely (run 14 showed stricter citing prompts raise abstention).
+Recommendation: B. It touches how warnings are shown (guardrail-adjacent), so it needs your OK.
+
 ## Resolved
 - **Faithfulness** → eval-side Sonnet claim judge; plus `numeric_match_before_verifier`, `usd_per_query_all`. Decided 2026-12-12, [ADR 0025](decisions/0025-faithfulness-metric.md).
 - **Verifier models** → Haiku 5.5 for claim split + batched entailment; numbers checked in code. Decided 2026-12-12, [ADR 0026](decisions/0026-verifier-models.md).
