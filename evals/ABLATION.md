@@ -2,7 +2,7 @@
 
 One row per technique, one commit per row. Each row is **reported on test** (BRIEF.md › Evaluation). Dev numbers are listed separately because they are what tuning uses.
 
-Source: `evals/runs.jsonl` (run ids are also in the `eval_runs` DB table). Correct and Numeric match are fractions of the split. $/query covers query embedding plus generation; the judge and the index build are excluded. Metric definitions: [METRICS.md](METRICS.md).
+Commits were re-hashed on 2026-12-11 (trailer removal); run SHAs are pre-rewrite, see [REWRITTEN_SHAS.md](REWRITTEN_SHAS.md). Source: `evals/runs.jsonl` (run ids are also in the `eval_runs` DB table). Correct and Numeric match are fractions of the split. $/query covers query embedding plus generation; the judge and the index build are excluded. Metric definitions: [METRICS.md](METRICS.md).
 
 ## Test (locked split, n = 75)
 
