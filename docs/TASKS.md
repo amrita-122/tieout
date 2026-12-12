@@ -259,6 +259,11 @@ Status: not started
 
 ## Session log
 <!-- newest first: YYYY-MM-DD — what was done — result/metric -->
+- 2026-12-12 — Stage-3 dev runs started (approved #21), then **stopped over budget**:
+  - Smokes 10–13. Smoke 12 showed the verifier abstaining on 5/5 good drafts; fixed (table cells with a stated unit, facts as entailment evidence, abstain only on contradiction or an uncheckable core number); re-smoke 13: correct 3/5, abstained 1/5.
+  - Run 14 (stage-3 base, citation ids only): page R@5 0.480, correct 0.387 vs row 2's 0.453 (abstained 0.49 vs 0.43): the stricter cite-only prompt makes Haiku abstain more. Faithfulness 0.844.
+  - The faithfulness judge cost $0.72/run, not the estimated $0.15 (Sonnet reads every excerpt and lists each claim). The facts-route run was stopped part-way (not logged). Spend for #21 ≈ $1.7–2.0 vs ≈ $1.40 approved. Asked the user how to continue.
+  - Also: source brief fixed (cut-off sentence, stray "BM25"; byline already filled); Node v26 installed; README notes FinanceBench CC BY-NC 4.0; history force-pushed to GitHub.
 - 2026-12-11 — Faithfulness (OPEN_QUESTIONS #20 option A) implemented behind `judge.faithfulness: true`, off in every config until approved; scores draft and final answer against the context the pipeline showed. **Stopped here:** the rest of stage 3 waits on OPEN_QUESTIONS #5, #20, #21, the 30 hand labels, and the test-split run after stage 2 (ADR 0022). 159 tests pass.
 - 2026-12-11 — **Document metadata backfill** from the cached companyfacts (no new SEC requests, `facts/backfill.py`): 71/72 10-K/10-Q docs now have accession, filed date and period end, each written only when exactly one filing matches and its fiscal period end date appears on the document's cover page. 38,199 facts linked to their document. Existing values never overwritten.
   - **Finding:** ULTABEAUTY_2023_10K's own FinanceBench link is the 10-K filed in 2023 (Ulta's fiscal 2022, ended Jan 2023), so its `fiscal_period` "FY2023" (from the file name) is probably one year off. Left unchanged and reported; it matters for the year pre-filter and fact lookups on Ulta questions.
