@@ -4,7 +4,7 @@ Live build plan. Stage order follows [ADR 0008](decisions/0008-stage-order-repor
 
 Each task is ticked only when its check passes. Anything that hits the decision gate in CLAUDE.md goes to OPEN_QUESTIONS first.
 
-**Current stage:** 2 (resume the retrieval rows, from metadata pre-filters). Stage 3 is done (2026-12-12; ADR 0022: its verifier test row is re-run on the final stage-2 retrieval config, ≈ $1.80).
+**Current stage:** 4 (change report + investigator agent + evidence UI). Stages 1–3 are done; stage 2 closed 2026-12-12 with the stage-3 verifier row re-run on the final retrieval stack (ADR 0022).
 
 ## Stage 1 — Eval harness + naive baseline
 Status: **done** (2026-12-07). Row 1 is in `evals/ABLATION.md`.
@@ -43,7 +43,7 @@ Status: **done** (2026-12-07). Row 1 is in `evals/ABLATION.md`.
 **Done when:** row 1 of the ablation table is filled from a single command (dev first, then one test run).
 
 ## Stage 2 — Ingestion + retrieval engine
-Status: in progress (branch `stage-2-ingestion-retrieval`)
+Status: **done** (2026-12-12; branch `stage-2-ingestion-retrieval`). Test rows 56–64 in `evals/ABLATION.md`; final stack: structure chunks → pre-filters → multi-query → two-stage → context assembly (page R@5 0.300 → 0.756 on test).
 
 Ingestion:
 - [x] Stage-2 schema migration (`68fcf182851b`):
@@ -69,28 +69,28 @@ Ingestion:
 - [x] Check: every FinanceBench doc ingests with pages intact, a 20-table header spot check passes, and a re-run is a no-op.
 
 Retrieval (one config toggle + one ablation row + one commit each, tuned on dev):
-- [x] Structure-aware chunking + context headers. Dev row (run 5); test row pending.
-- [x] Parent–child retrieval. Dev row (run 7): no gain over row 2; test row pending.
-- [ ] Metadata pre-filters (SQL), using pgvector iterative index scans.
-- [ ] Postgres FTS + dense hybrid with RRF (k=60, tune on dev).
-- [ ] Offline BM25 (`bm25s`) vs FTS ablation row on dev (ADR 0011).
-- [ ] Query transformation: rewrite, multi-query, HyDE, decomposition, routing.
-- [ ] Two-stage doc → page → chunk.
-- [ ] Rerank with bge-reranker (CPU) over the top 30–50, keeping 5–8.
-- [ ] Context assembly:
-  - [ ] dedupe
-  - [ ] parent expansion
-  - [ ] ordering
-  - [ ] token budget
-  - [ ] citation IDs
-  - [ ] delimiters
+- [x] Structure-aware chunking + context headers. Dev run 5, test run 56.
+- [x] Parent–child retrieval. Dev run 7 (no gain, left out of the stack), test run 57.
+- [x] Metadata pre-filters (SQL), using pgvector iterative index scans. Dev run 24, test run 58. Kept. (Iterative scan now always on: commit 1b6d08a, ADR 0033.)
+- [x] Postgres FTS + dense hybrid with RRF (k=60, tuned on dev: runs 25–27). Dev run 29, test run 59. Not kept (lower dev page R@5).
+- [x] Offline BM25 (`bm25s`) vs FTS ablation row on dev (ADR 0011). Dev run 30: page R@5 0.553 vs FTS 0.533, both below pre-filters alone.
+- [x] Query transformation: rewrite, multi-query, HyDE, decomposition, routing. Dev runs 36/38/40/41/42; multi-query best (kept), test run 60.
+- [x] Two-stage doc → page → chunk (tuned runs 44–48). Dev run 49, test run 61. Kept.
+- [x] Rerank with bge-reranker (CPU) over the top 30–50, keeping 5–8. Base: dev run 50, test run 62; v2-m3: dev run 51, test run 63. Both lower page R@5 (also when run before two-stage, runs 52–53). Not kept.
+- [x] Context assembly (dev run 54, test run 64; kept):
+  - [x] dedupe
+  - [x] parent expansion (code in place; inactive on the final stack because parent–child was left out)
+  - [x] ordering (edges)
+  - [x] token budget (6,000)
+  - [x] citation IDs
+  - [x] delimiters
 
 **Done when:** every stage can be toggled by config, and the ablation table has one row per technique on test.
 
 ## Stage 3 — Facts + verifier
 Status: **done** (2026-12-12; branch `stage-3-facts-verifier`, cut from stage 2; ADR 0022). Test rows 19–21 in `evals/ABLATION.md`, on row-2 retrieval (provisional until stage 2 ends).
 
-Carried over: re-run the verifier test row on the final retrieval config after stage 2 (ADR 0022); the "reasoning, not from the filings" label in the evidence UI (stage 4, ADR 0027).
+Carried over: ~~re-run the verifier test row on the final retrieval config after stage 2 (ADR 0022)~~ done 2026-12-12, run 65 (correct 0.733); the "reasoning, not from the filings" label in the evidence UI (stage 4, ADR 0027).
 
 - [x] Facts table migration (`4c1f00124a9c`, ADR 0023). XBRL companyfacts loader with rate limiting and caching (`facts/xbrl.py`, ADR 0024).
 - [x] Concept alias map, hand-maintained and tested (`facts/aliases.py`, 31 concepts / 57 tags, mirrored into `concept_aliases`).
@@ -133,7 +133,7 @@ Status: not started
   - [ ] Item 1A items
   - [ ] embedding + title similarity, Hungarian/greedy matching
   - [ ] LLM classification of low-similarity pairs
-  - [ ] 10-K focus (OPEN_QUESTIONS #2)
+  - [ ] 10-K → 10-K only (ADR 0032)
 - [ ] Planted-change eval set (ADR 0010), about 10 companies × consecutive filings:
   - [ ] Claude drafts candidate numeric changes and restatements
   - [ ] the **user hand-checks about 100** against the filing text
@@ -190,8 +190,7 @@ Status: not started
   - [ ] attack success rate with each defense on and off
 - [ ] Advice guardrail, rate limits, max input length, per-request token budget.
 - [ ] Cache:
-  - [ ] exact normalized-query cache
-  - [ ] semantic layer behind a threshold, with the false-hit rate measured (OPEN_QUESTIONS #1)
+  - [ ] exact normalized-query cache, keyed on query + entity + period + acl_scope + index_version (ADR 0031; no semantic layer)
   - [ ] invalidation on doc change
 - [ ] Langfuse tracing per stage. Eval runs link to their traces.
 - [ ] Structured JSON logs with redaction. Cost and latency per stage, query and report. Metrics page.
@@ -239,7 +238,7 @@ Status: not started
 
 - [ ] Render deploy for a fast public link (needs approval; costs money).
 - [ ] AWS:
-  - [ ] ECS Fargate, RDS + pgvector (confirm the iterative-scan version, OPEN_QUESTIONS #7)
+  - [ ] ECS Fargate, RDS + pgvector (confirm pgvector ≥ 0.8 for iterative scans, ADR 0033)
   - [ ] S3, Secrets Manager, EventBridge, CloudWatch
   - [ ] IaC in `infra/`
 - [ ] README:
@@ -261,6 +260,15 @@ Status: not started
 
 ## Session log
 <!-- newest first: YYYY-MM-DD — what was done — result/metric -->
+- 2026-12-12 — **Stage 2 done.** Decisions: ADRs 0028 (batch spend, $10 cap), 0029 (Ulta label stays FY2023: FinanceBench uses the end-year convention, dev-only check), 0030 (ablation method), 0031–0033 (the user's answers to OPEN_QUESTIONS #1, #2, #7). Stage-2 branch fast-forwarded to include stage 3.
+  - **Fix:** HNSW iterative scan always on. All index versions share one HNSW index, so unfiltered top-50 returned about 42 rows at 0.84 recall vs exact search; top-5 rows were unaffected (0.992).
+  - **Code:** `--retrieval-only` eval mode (free dev tuning); bge cross-encoder reranker with a sqlite score cache (`retrieval/rerank.py`, sentence-transformers per ADR 0019) and a `before_two_stage` toggle; the verified pipeline now applies the configured query transform plus the router's sub-questions. 182 tests pass.
+  - **Dev (runs 22–54):** page R@5 0.480 (row 2) → 0.567 pre-filters → 0.727 multi-query → 0.787 two-stage; context assembly correct 0.600. Not kept: hybrid FTS (0.533) and BM25 (0.553), rewrite/HyDE/decompose/route, both rerankers (0.640 / 0.720).
+  - **Test (runs 56–64, locked split):** page R@5 0.300 naive → 0.380 row 2 → 0.440 pre-filters → 0.638 multi-query → 0.762 two-stage → 0.756 + context assembly (correct 0.693). Rerankers 0.631 / 0.660.
+  - **Verifier re-run on the final stack (run 65, test):** correct **0.733** [0.63, 0.83] (was 0.707 on row-2 retrieval), abstained 0.107, numeric match 0.676 → 0.649 after the verifier (one question), faithfulness 0.869 → 0.877, $/query (all) $0.0020, p95 22.8 s.
+  - **Spend:** stage-2 runs 22–65 = $7.81 of the $10 cap.
+  - Hiccups: the context-assembly test row had p95 27 s vs 7 s on dev (same code; likely API latency); two runs carry SHA labels from commits made mid-run (code unchanged, noted in ABLATION.md).
+  - Next: stage 4. Nothing pushed.
 - 2026-12-12 — README rewritten as a current-state README (user approved; the final README stays a stage-8 task): architecture diagram with built/planned status, the question-answering flow, test results so far, ingestion/retrieval/facts/verifier summaries, eval discipline, local setup, roadmap and an early "where it still fails" section. No code or eval changes.
 - 2026-12-12 — **Stage 3 done. Test runs (locked split, row-2 retrieval):**
   - Run 19, stage-3 base: correct 0.387 [0.28, 0.51], numeric match 0.378 (n=37), abstained 0.453.

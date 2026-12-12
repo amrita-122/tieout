@@ -8,7 +8,7 @@
 
 The core rule: **code computes and verifies numbers, retrieval finds and explains evidence, and the LLM never does arithmetic.** Every technique sits behind a config toggle and is measured as its own row in an ablation table, run on a locked test split.
 
-> **Status: work in progress** (stages 1 and 3 of 8 done, stage 2 in progress). This README describes what is built today and marks what is still planned. The full design is in [docs/BRIEF.md](docs/BRIEF.md). Live progress and the session log are in [docs/TASKS.md](docs/TASKS.md).
+> **Status: work in progress** (stages 1–3 of 8 done; stage 4 next). This README describes what is built today and marks what is still planned. The full design is in [docs/BRIEF.md](docs/BRIEF.md). Live progress and the session log are in [docs/TASKS.md](docs/TASKS.md).
 
 ---
 
@@ -34,21 +34,29 @@ The core rule: **code computes and verifies numbers, retrieval finds and explain
 
 FinanceBench, **locked test split (n = 75)**. Brackets are bootstrap 95% CIs. "Correct" is judged by Sonnet 5.5, a judge [calibrated against 30 hand labels](evals/judge_calibration/RESULTS.md) (93.3% agreement, κ = 0.90). The full table, including dev rows, is in [evals/ABLATION.md](evals/ABLATION.md). Metric definitions are in [evals/METRICS.md](evals/METRICS.md).
 
-| Configuration | Page R@5 | Numeric match (n=37) | Correct | Abstained | $/query | p95 latency |
-| --- | --- | --- | --- | --- | --- | --- |
-| Naive: fixed 512-token chunks, dense top-5 | 0.300 [0.21, 0.40] | 0.459 | 0.400 [0.29, 0.51] | — | $0.00058 | 4.8 s |
-| Stage-3 base: structure chunks + context headers + citation ids | 0.380 [0.28, 0.49] | 0.378 [0.24, 0.54] | 0.387 [0.28, 0.51] | 0.453 | $0.00052 | 5.1 s |
-| **+ router, facts route + calculator** | 0.407 [0.31, 0.51] | **0.676** [0.51, 0.81] | **0.707** [0.60, 0.80] | 0.120 | $0.00098 | 11.4 s |
-| + claim verifier (⚠ policy B) | 0.440 [0.33, 0.55] | 0.676 → 0.676 | 0.707 [0.60, 0.80] | 0.173 | $0.00181 | 22.8 s |
+| Configuration | Page R@5 | Numeric match (n=37) | Correct | $/query | p95 latency |
+| --- | --- | --- | --- | --- | --- |
+| Naive: fixed 512-token chunks, dense top-5 | 0.300 [0.21, 0.40] | 0.459 | 0.400 [0.29, 0.51] | $0.00058 | 4.8 s |
+| + structure-aware chunks + context headers | 0.380 [0.28, 0.49] | 0.514 | 0.520 [0.41, 0.63] | $0.00044 | 4.6 s |
+| + metadata pre-filters (entity, fiscal year) | 0.440 [0.33, 0.55] | 0.514 | 0.573 [0.47, 0.68] | $0.00044 | 4.8 s |
+| + multi-query | 0.638 [0.53, 0.74] | 0.649 | 0.720 [0.61, 0.81] | $0.00056 | 6.6 s |
+| + two-stage doc → page → chunk | **0.762** [0.67, 0.84] | 0.622 | 0.653 [0.55, 0.76] | $0.00054 | 6.1 s |
+| + context assembly (**final retrieval stack**) | 0.756 [0.66, 0.84] | 0.676 | 0.693 [0.59, 0.79] | $0.00071 | 27.0 s* |
+| **+ router, facts + calculator, claim verifier** | 0.756 [0.67, 0.84] | 0.676 → 0.649 | **0.733** [0.63, 0.83] | $0.00201 | 22.8 s |
+
+Measured and left out of the stack (decided on dev, ADR 0030): parent–child (test page R@5 0.407), FTS hybrid with RRF (0.500), BM25 hybrid (dev only), query rewrite, HyDE, decomposition, routing (dev only), and both bge rerankers (0.631 and 0.660).
+
+\* Same code and per-query cost as on dev, where p95 was 7.1 s. The slowdown was probably API latency during the run.
 
 What the numbers say:
 
-- **Answering numeric questions from structured facts is the big win.** Routing numeric questions to XBRL facts plus a Python calculator, instead of reading numbers off retrieved text, raised correctness from 0.387 to 0.707. The confidence intervals don't overlap. Dev showed the same result (0.387 → 0.707).
-- **The verifier adds safety, not accuracy.** It didn't change numeric match, and faithfulness went 0.897 → 0.905, which is within judge noise. What it guarantees is that no unverified number reaches the user without a ⚠. It costs about 2× in price and latency.
-- **Retrieval is the remaining bottleneck.** Page recall@5 is still about 0.4. The stage-3 rows above run on the stage-2 "row 2" retrieval config and are provisional ([ADR 0022](docs/decisions/0022-stage-3-before-stage-2-retrieval-rows.md)). The verifier row will be re-run once the stage-2 retrieval rows finish.
-- On dev, structure-aware chunking with context headers raised page R@5 from 0.327 to 0.493 over the naive baseline. Parent–child retrieval gave no gain.
+- **Retrieval improved most.** Page recall@5 went from 0.300 to 0.756 on test. The two big steps were **multi-query** (searching with the question plus three paraphrases, +0.20) and **two-stage** selection (pick documents, then pages, then chunks, +0.12).
+- **Answering numeric questions from structured facts is the other big win.** Routing numeric questions to XBRL facts plus a Python calculator, instead of reading numbers off retrieved text, raised correctness from 0.387 to 0.707 on the earlier retrieval stack. The intervals don't overlap. The full system now reaches **0.733** correct and abstains on 11% of questions.
+- **Reranking hurt.** Both bge cross-encoders lowered page recall, whether they ran before or after two-stage, and v2-m3 adds about 45 s p95 on CPU. The brief expected reranking to be the biggest single precision gain. Here it wasn't, so it stays out.
+- **The verifier adds safety, not accuracy.** No unverified number reaches the user without a ⚠. It costs about 2–3× in price and latency, and changed numeric match by one question.
+- Every stack decision was made on dev. The test split was run once per row, at the end.
 
-Cost: about $0.001–0.002 per query including every LLM call. Index build is about $0.19 (embeddings). Judging 75 questions costs about $0.21, plus about $0.72 when the faithfulness judge is on.
+Cost: about $0.002 per query for the full verified pipeline, including every LLM call. Index build is about $0.19 (embeddings). Judging 75 questions costs about $0.21, plus about $0.72 when the faithfulness judge is on.
 
 ---
 
@@ -116,7 +124,7 @@ Dashed boxes are planned. Status per component:
 | LLM provider interface (Anthropic, with cost accounting) | ✅ built | `src/tieout/llm/` |
 | Ingestion (fetch, Docling parse, clean, tables, scan) | ✅ built | `src/tieout/ingest/` |
 | Indexing (naive + structure-aware, embeddings) | ✅ built | `src/tieout/index/` |
-| Retrieval engine | 🟡 code written, ablation rows being measured | `src/tieout/retrieval/` |
+| Retrieval engine (pre-filters, multi-query, two-stage, context assembly; others measured) | ✅ built | `src/tieout/retrieval/` |
 | Facts (XBRL loader, alias map, periods, `get_fact`, calculator) | ✅ built | `src/tieout/facts/` |
 | Router + claim verifier + output contract | ✅ built | `src/tieout/pipelines/`, `src/tieout/verify/` |
 | Change detection, investigator agent, evidence UI | ⏳ stage 4 | — |
@@ -183,19 +191,18 @@ The ⚠ policy ([ADR 0027](docs/decisions/0027-verifier-warning-policy.md)): ⚠
 
 Every stage is a switch in the pipeline config ([`pipelines/rag.py`](src/tieout/pipelines/rag.py)). Each one becomes one ablation row and stays only if it earns its cost.
 
-| Stage | Approach | Status |
+| Stage | Approach | Result (test page R@5) |
 | --- | --- | --- |
-| Chunking | Structure-aware (384 tokens), never crosses a section or table boundary; each chunk carries a context header (company, fiscal period, doc type, section path) | ✅ measured on dev (+0.17 page R@5) |
-| Parent–child | 128-token children retrieved, parents of up to 1,500 tokens returned | ✅ measured on dev (no gain) |
-| Embeddings / vector search | `text-embedding-3-small`, pgvector HNSW, cosine | ✅ in use |
-| Metadata pre-filters | Entity and fiscal year pulled from the question by rules (no LLM), applied **in SQL before ranking** with pgvector iterative index scans | 🟡 code written; next ablation row |
-| Lexical search | Postgres FTS (`tsvector`, `ts_rank_cd`), context header indexed too | 🟡 code written |
-| Fusion | Reciprocal Rank Fusion of dense + FTS (k = 60, tuned on dev) | 🟡 code written |
-| BM25 comparison | `bm25s` vs Postgres FTS, eval-only ([ADR 0011](docs/decisions/0011-fts-with-bm25-ablation.md)) | 🟡 code written |
-| Query transforms | Rewrite, multi-query, HyDE, decomposition, routing; the LLM only writes search text | 🟡 code written |
-| Two-stage | doc → page → chunk, diversifying pages to target page recall | 🟡 code written |
-| Rerank | `bge-reranker` cross-encoder on local CPU, top 30 → 5–8 ([ADR 0019](docs/decisions/0019-reranker-and-bm25-deps.md)) | ⏳ not started |
-| Context assembly | Dedupe, parent expansion, ordering, token budget, citation ids, delimiters that keep document text apart from instructions | 🟡 partly in use (citation ids, budget, ordering) |
+| Chunking | Structure-aware (384 tokens), never crosses a section or table boundary; each chunk carries a context header (company, fiscal period, doc type, section path) | ✅ kept: 0.300 → 0.380 |
+| Parent–child | 128-token children retrieved, parents of up to 1,500 tokens returned | ❌ no dev gain (test 0.407) |
+| Embeddings / vector search | `text-embedding-3-small`, pgvector HNSW, cosine, iterative index scans always on | ✅ in use |
+| Metadata pre-filters | Entity and fiscal year pulled from the question by rules (no LLM), applied **in SQL before ranking**; relaxed if nothing matches | ✅ kept: → 0.440 |
+| Lexical search + fusion | Postgres FTS (`ts_rank_cd`, context header indexed) fused with dense by RRF (k = 60, tuned on dev) | ❌ lower dev page recall (test 0.500) |
+| BM25 comparison | `bm25s` vs Postgres FTS, eval-only ([ADR 0011](docs/decisions/0011-fts-with-bm25-ablation.md)) | ❌ dev only: 0.553 vs FTS 0.533 |
+| Query transforms | Rewrite, multi-query, HyDE, decomposition, routing; the LLM only writes search text | ✅ multi-query kept: → 0.638 |
+| Two-stage | doc → page → chunk, diversifying pages to target page recall | ✅ kept: → 0.762 |
+| Rerank | `bge-reranker-base` / `v2-m3` cross-encoder on local CPU, top 30 ([ADR 0019](docs/decisions/0019-reranker-and-bm25-deps.md)) | ❌ lowers page recall (0.631 / 0.660) |
+| Context assembly | Dedupe, 8 chunks, 6k-token budget, strongest evidence first and last, citation ids, delimiters that keep document text apart from instructions | ✅ kept: correct 0.653 → 0.693 |
 
 ---
 
@@ -245,11 +252,11 @@ uv run python -m tieout.evals.run --config configs/naive.yaml --split dev --limi
 uv run python -m tieout.evals.run --config configs/facts_verifier.yaml --split dev
 
 # Quality checks
-uv run pytest -q -p no:warnings   # 174 tests; DB tests skip if Postgres is down
+uv run pytest -q -p no:warnings   # 182 tests; DB tests skip if Postgres is down
 uv run ruff format src tests && uv run ruff check src tests && uv run mypy
 ```
 
-Each file in [`configs/`](configs/) is one ablation row: `naive`, `struct`, `parent_child`, `verified_base`, `facts_route`, `facts_verifier`, and so on. Eval runs call paid APIs. A full 75-question dev run costs roughly $0.05–$1, depending on whether the faithfulness judge is on.
+Each file in [`configs/`](configs/) is one ablation row: `naive`, `struct`, `prefilter`, `hybrid`, `qt_*`, `two_stage`, `rerank_*`, `context_assembly`, `facts_verifier_final`, and so on. Add `--retrieval-only` to a dev run to score retrieval without generation or the judge (about $0). Eval runs call paid APIs. A full 75-question dev run costs roughly $0.05–$1, depending on whether the faithfulness judge is on.
 
 ---
 
@@ -259,7 +266,7 @@ Each file in [`configs/`](configs/) is one ablation row: `naive`, `struct`, `par
 src/tieout/
   ingest/      fetch, Docling parse, clean, structure, tables, injection scan
   index/       naive + structure-aware chunking, embeddings
-  retrieval/   pre-filters, dense, FTS, RRF, BM25 (eval-only), query transforms, two-stage, context
+  retrieval/   pre-filters, dense, FTS, RRF, BM25 (eval-only), query transforms, two-stage, rerank, context
   facts/       XBRL loader, alias map, period normalization, get_fact, calculator
   verify/      claim splitter, numeric checker, entailment, output contract
   pipelines/   naive, rag (retrieval toggles), router, verified
@@ -280,9 +287,9 @@ Planned: `changes/`, `agents/`, `api/`, `mcp/`, `web/` (React + TypeScript) and 
 | Stage | Scope | Status |
 | --- | --- | --- |
 | 1 | Eval harness + naive baseline | ✅ done |
-| 2 | Ingestion + retrieval engine | 🟡 ingestion done; retrieval ablation rows in progress |
-| 3 | Facts + verifier | ✅ done (provisional on row-2 retrieval) |
-| 4 | Change report + investigator agent + evidence UI | ⏳ (the MVP line) |
+| 2 | Ingestion + retrieval engine | ✅ done |
+| 3 | Facts + verifier | ✅ done (re-run on the final retrieval stack) |
+| 4 | Change report + investigator agent + evidence UI | ⏭ next (the MVP line) |
 | 5 | Production layer: EDGAR polling, ACL, red team, cache, Langfuse, CI eval gate | ⏳ |
 | 6 | Chat tab + chat agent + MCP server | ⏳ |
 | 7 | Municipal stage (Ontario FIR) | ⏳ |
@@ -296,11 +303,12 @@ Stage order follows [ADR 0008](docs/decisions/0008-stage-order-report-before-pro
 
 An honest list, kept up to date as stages finish:
 
-- **Page recall is about 0.4 at k=5.** The right page often isn't among the top 5 excerpts. Most of the remaining stage-2 work targets this.
+- **About 1 in 4 gold pages is still missed at k=5** (page R@5 0.756). About 27% of answers are still judged wrong or abstain.
+- **Cross-encoder reranking doesn't help on these filings.** One guess: bge rerankers, truncated at 512 tokens, score financial tables and headers poorly. Not investigated yet.
 - **Gross profit and some line items aren't in XBRL** for many filers (16/32 report a gross-profit line). Questions about them fall back to text retrieval, which is less accurate.
 - **The verifier flags often.** Even with policy B, about 70% of dev answers carry at least one ⚠, mostly on cited narrative claims the entailment judge rates "unclear". It is safe, but noisy.
-- **Latency.** The full verified pipeline has a p95 of about 23 s, against about 5 s for plain RAG.
-- **Metadata gaps.** FinanceBench gives no filing dates for most documents, so they were backfilled from XBRL for 71/72 10-K/10-Qs. 8-Ks and earnings releases have none. One document (`ULTABEAUTY_2023_10K`) likely carries a fiscal-year label that is one year off.
+- **Latency.** The full verified pipeline has a p95 of about 23 s, against about 5–7 s for retrieval plus one answer.
+- **Metadata gaps.** FinanceBench gives no filing dates for most documents, so they were backfilled from XBRL for 71/72 10-K/10-Qs. 8-Ks and earnings releases have none. Fiscal years follow FinanceBench's end-year convention (Ulta's "FY2023" is the company's own fiscal 2022), while XBRL facts use each company's own fiscal-year tags. A facts lookup for such a company may need resolving by period end.
 - **Not yet measured:** change-detection precision/recall, ACL leak rate and prompt-injection resistance (stages 4–5).
 
 ---
@@ -319,6 +327,8 @@ Accepted decisions are recorded as ADRs in [docs/decisions/](docs/decisions/). T
 - [0014](docs/decisions/0014-docling-parser.md) Docling parser
 - [0025](docs/decisions/0025-faithfulness-metric.md) Faithfulness metric
 - [0027](docs/decisions/0027-verifier-warning-policy.md) Verifier ⚠ policy
+- [0030](docs/decisions/0030-stage-2-ablation-method.md) Stage-2 ablation method: tune on dev, keep only dev winners, one test row each
+- [0031](docs/decisions/0031-exact-query-cache.md) Exact query cache, no semantic layer
 
 ---
 
