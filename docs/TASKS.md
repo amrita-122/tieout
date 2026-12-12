@@ -259,6 +259,9 @@ Status: not started
 
 ## Session log
 <!-- newest first: YYYY-MM-DD — what was done — result/metric -->
+- 2026-12-12 — **Run 15, facts route + calculator (dev):** numeric match 0.269 → **0.885** [0.73, 1.00], correct 0.387 → **0.707** [0.60, 0.80] vs the stage-3 base (intervals don't overlap); abstained 0.49 → 0.15; faithfulness 0.900. By type: metrics-generated questions 0.92 correct. $/query (all) $0.00095, p95 10.5 s. Page R@5 0.46 (router sub-questions change retrieval slightly).
+  - Before it: a facts-route attempt crashed on a 9-fact plan (schema cap made the SDK raise); fixed by moving list caps into code + a provider safety net.
+  - The verifier run (16) then failed: **Anthropic credit balance too low**. Not logged; partial spend.
 - 2026-12-12 — Stage-3 dev runs started (approved #21), then **stopped over budget**:
   - Smokes 10–13. Smoke 12 showed the verifier abstaining on 5/5 good drafts; fixed (table cells with a stated unit, facts as entailment evidence, abstain only on contradiction or an uncheckable core number); re-smoke 13: correct 3/5, abstained 1/5.
   - Run 14 (stage-3 base, citation ids only): page R@5 0.480, correct 0.387 vs row 2's 0.453 (abstained 0.49 vs 0.43): the stricter cite-only prompt makes Haiku abstain more. Faithfulness 0.844.

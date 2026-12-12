@@ -28,5 +28,6 @@ Commits were re-hashed on 2026-12-11 (trailer removal); run SHAs are pre-rewrite
 | Row 2 size variant: 256-token chunks (dev only) | 0.907 | 0.473 [0.37, 0.58] | 0.311 | 0.345 | 0.231 (n=26) | 0.400 [0.29, 0.51] | 0.440 | $0.00043 | 5.1 s | 8 @ 5f268b2 |
 | Row 2 size variant: 512-token chunks (dev only) | 0.907 | 0.480 [0.37, 0.59] | 0.304 | 0.340 | 0.269 (n=26) | 0.427 [0.32, 0.55] | 0.453 | $0.00046 | 5.2 s | 9 @ 5f268b2 |
 | Stage-3 base: row 2 + citation ids, router/verifier off (faithfulness 0.844) | 0.933 | 0.480 [0.37, 0.59] | 0.312 | 0.345 | 0.269 (n=26) | 0.387 [0.28, 0.49] | 0.493 | $0.00053 | 6.2 s | 14 @ 67f56ae |
+| + facts route + calculator (router, get_fact; faithfulness 0.900) | 0.920 | 0.460 [0.35, 0.57] | 0.326 | 0.350 | **0.885 (n=26)** [0.73, 1.00] | **0.707 [0.60, 0.80]** | 0.147 | $0.00095 (all) | 10.5 s | 15 @ 0f4ead5 |
 
 Brackets are bootstrap 95% CIs. For reference, the 2026 study's best page recall@5 baseline is 0.46. Its setup differs from ours, so the numbers aren't directly comparable.
