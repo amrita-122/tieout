@@ -264,16 +264,31 @@ def test_verify_end_to_end_with_correction_entailment_and_sweep() -> None:
     )
 
 
-def test_verify_core_failure_and_entail_parse_failure() -> None:
+def test_verify_unclear_keeps_answer_contradiction_fails() -> None:
     split = {
         "claims": [
             {"quote": "Nike sells shoes [C1]", "kind": "narrative", "refs": ["C1"], "core": True}
         ]
     }
-    llm = ScriptedLLM({"_Split": [split], "_Entail": [None]})
+    llm = ScriptedLLM({"_Split": [split], "_Entail": [None]})  # parse failure → unclear
     v = verify("Nike sells shoes [C1].", "q", _evidence(), llm, "m", CostMeter())
-    assert v.core_failed and v.claims[0].status == "unsupported"
+    assert not v.core_failed and v.claims[0].status == "unsupported" and v.claims[0].warning
     assert "entailment: unclear" in (v.claims[0].note or "")
+    llm = ScriptedLLM({"_Split": [split], "_Entail": [{"verdicts": ["no"]}]})
+    assert verify("Nike sells shoes [C1].", "q", _evidence(), llm, "m", CostMeter()).core_failed
+
+
+def test_uncheckable_core_number_fails() -> None:
+    split = {"claims": [{"quote": "Margin was 44.1%", "kind": "numeric", "core": True}]}
+    v = verify(
+        "Margin was 44.1%.",
+        "q",
+        _evidence(),
+        ScriptedLLM({"_Split": [split], "_Entail": []}),
+        "m",
+        CostMeter(),
+    )
+    assert v.core_failed
 
 
 # --- regressions from self-review --------------------------------------------------
@@ -317,3 +332,32 @@ def test_references_and_dates_are_not_quantities(text: str) -> None:
 def test_quantities_next_to_references_still_parse() -> None:
     ws = parse_numbers("Item 7 shows revenue of $51.2 billion and 12 stores on May 28.")
     assert [w.text for w in ws] == ["$51.2 billion", "12"]
+
+
+def test_table_cells_support_claims_with_a_stated_unit() -> None:
+    ev = _evidence()
+    ev.texts["C2"] = "(In thousands) | Las Vegas Strip Resorts | 3,142,308 | Regional | 1,294,630"
+    for claim in ("EBITDAR was $3,142,308 thousand [C2]", "EBITDAR was $3.1 billion [C2]"):
+        st, ids, _, _ = check_numeric(claim, ["C2"], ev)
+        assert (st, ids) == ("verified", ["C2"]), claim
+    st, _, _, _ = check_numeric("EBITDAR was 3% [C2]", ["C2"], ev)
+    assert st == "unverified"  # a percent never matches a bare table cell
+
+
+def test_entailment_sees_facts_and_calculations() -> None:
+    ev = _evidence()
+    assert "Revenue for 2022-06-01/2023-05-31: 51217000000 USD" in ev.evidence_text("F1")
+    assert ev.evidence_text("K1").startswith("Calculation: (51217000000")
+    split = {
+        "claims": [
+            {
+                "quote": "Revenue grew [F1][K1]",
+                "kind": "narrative",
+                "refs": ["F1", "K1"],
+                "core": True,
+            }
+        ]
+    }
+    llm = ScriptedLLM({"_Split": [split], "_Entail": [{"verdicts": ["yes"]}]})
+    v = verify("Revenue grew [F1][K1].", "q", ev, llm, "m", CostMeter())
+    assert v.claims[0].status == "verified"

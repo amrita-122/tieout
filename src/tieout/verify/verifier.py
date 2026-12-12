@@ -82,6 +82,17 @@ class Evidence:
     def all_numbers(self) -> list[tuple[str, Decimal]]:
         return self.numbers([*self.facts, *self.calcs])
 
+    def evidence_text(self, i: str) -> str:
+        """What an id shows the model: excerpt text, a fact line, or a calculation."""
+        if i in self.texts:
+            return self.texts[i]
+        if i in self.facts:
+            f = self.facts[i]
+            return f"{f.entity} {f.concept} for {f.period}: {f.value} {f.unit} (XBRL {f.tag})"
+        if i in self.calcs:
+            return f"Calculation: {self.calcs[i].formula}"
+        return ""
+
 
 @dataclass
 class Verified:
@@ -105,8 +116,25 @@ def check_citations(answer: str, ev: Evidence) -> tuple[str, list[str]]:
 
 
 def _number_in_text(w: Written, text: str) -> bool:
-    """The claim's number appears in the excerpt (same scale reading, no unit guessing)."""
-    return any(matches(w, x.value, allow_unit_scales=False) for x in parse_numbers(text))
+    """The claim's number appears in the excerpt.
+
+    Tables state their unit once ("in thousands"), so a cell "3,142,308" supports
+    "$3,142,308 thousand" or "$3.1 billion": the excerpt number is also read in
+    thousands/millions/billions, but only for claims with 2+ significant digits.
+    """
+    scales = significant_digits(w) >= 2
+    for x in parse_numbers(text):
+        if matches(w, x.value, allow_unit_scales=False):
+            return True
+        same_kind = x.percent == w.percent
+        close = abs(abs(w.shown) - abs(x.shown)) <= w.tolerance / w.scale
+        if same_kind and close and w.decimals >= x.decimals:
+            return True  # same digits as written ("3,725" vs "$3,725 million")
+        if scales and not w.percent and not x.percent:
+            for f in (Decimal(10) ** 3, Decimal(10) ** 6, Decimal(10) ** 9):
+                if abs(abs(w.value) - abs(x.value) * f) <= w.tolerance:
+                    return True
+    return False
 
 
 def _correction_target(
@@ -213,7 +241,9 @@ def entail(
     blocks = []
     for n, (text, refs) in enumerate(claims, 1):
         docs = "\n".join(
-            f'<document id="{r}">\n{ev.texts[r]}\n</document>' for r in refs if r in ev.texts
+            f'<document id="{r}">\n{ev.evidence_text(r)}\n</document>'
+            for r in refs
+            if ev.evidence_text(r)
         )
         blocks.append(f"Claim {n}: {text}\nExcerpts for claim {n}:\n{docs or '(none)'}")
     out, resp = llm.parse(
@@ -227,7 +257,7 @@ def entail(
     if out is None or len(out.verdicts) != len(claims):
         return ["unclear"] * len(claims)
     return [
-        v if any(r in ev.texts for r in refs) else "unclear"
+        v if any(ev.evidence_text(r) for r in refs) else "unclear"
         for v, (_, refs) in zip(out.verdicts, claims, strict=True)
     ]
 
@@ -304,12 +334,14 @@ def verify(
                 note="; ".join(x for x in (why, note) if x) or None,
             )
         )
+    verdict_of: dict[int, str] = {}
     verdicts = entail([(t, r) for _, t, r in narrative], ev, llm, entail_model or model, meter)
     for (i, _, _), v in zip(narrative, verdicts, strict=True):
         if v == "yes":
             claims[i] = claims[i].model_copy(update={"status": "verified", "warning": False})
         else:
             claims[i] = claims[i].model_copy(update={"note": f"entailment: {v}"})
+        verdict_of[i] = v
 
     rendered = answer
     covered: list[str] = []
@@ -325,7 +357,12 @@ def verify(
             rendered = rendered.replace(c.text, f"{c.text} {WARN}", 1)
     rendered = sweep_numbers(rendered, covered)
     core = claims[core_idx] if core_idx is not None else None
-    core_failed = core is not None and core.status in ("unsupported", "unverified")
+    # The core claim fails when its number cannot be checked at all, or when the
+    # excerpts contradict it ("no"). "unclear" keeps the answer, with ⚠.
+    core_failed = core is not None and (
+        (core.kind != "narrative" and core.status == "unverified")
+        or (core.kind == "narrative" and verdict_of.get(core_idx or 0) == "no")
+    )
     return Verified(
         answer=rendered,
         claims=claims,
