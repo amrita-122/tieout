@@ -90,7 +90,7 @@ Retrieval (one config toggle + one ablation row + one commit each, tuned on dev)
 ## Stage 3 — Facts + verifier
 Status: in progress (branch `stage-3-facts-verifier`, cut from stage 2; ADR 0022)
 
-- [ ] Facts table migration. XBRL companyfacts loader with rate limiting and caching (needs the SEC User-Agent string from the user, OPEN_QUESTIONS #10).
+- [x] Facts table migration (`4c1f00124a9c`, ADR 0023). XBRL companyfacts loader with rate limiting and caching (`facts/xbrl.py`, ADR 0024).
 - [ ] Concept alias map, hand-maintained and tested.
 - [ ] Period normalization:
   - [ ] 3-month vs YTD durations
@@ -259,6 +259,7 @@ Status: not started
 
 ## Session log
 <!-- newest first: YYYY-MM-DD — what was done — result/metric -->
+- 2026-12-11 — **Facts loaded:** 33 SEC requests (tickers + 32 companyfacts, ≤5/s, cached in `data/raw/sec/`); 897,430 facts for 32/32 companies, every entityName verified; spot check 3M FY2022 Revenues = $34,229M (10-K 0000066740-23-000014). Later filings' restatements kept as separate rows (e.g. 3M FY2022 revenue shows $26,161M in the FY2024 10-K after the Solventum spin-off). Implementation: hand-maintained ticker map with fallback CIKs for Activision (delisted), Block (ticker now XYZ), Foot Locker.
 - 2026-12-11 — Stage order changed (ADR 0022): stage 3 starts now on row-2 retrieval; stage-2 retrieval rows resume later.
 - 2026-12-10 — **Stage 2 dev runs** (approved spend; total ≈ $1.83 of ≈ $2.04, index builds included):
   - Row 2 struct-384 + headers (run 5): page R@5 0.327 → 0.493, correct 0.360 → 0.453 vs naive; cheaper and faster.

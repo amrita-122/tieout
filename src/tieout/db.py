@@ -3,7 +3,7 @@
 Tables follow the data model in docs/BRIEF.md (Data model section). Stage 1
 created entities, documents, pages, chunks, index_versions, eval_runs. Stage 2
 adds concept_aliases, the ADR 0015 columns (chunks.bbox, chunks.parent_id,
-pages.render_path) and chunks.meta (ADR 0018).
+pages.render_path) and chunks.meta (ADR 0018). Stage 3 adds facts (ADR 0023).
 """
 
 from __future__ import annotations
@@ -140,6 +140,39 @@ class ConceptAliasRow(Base):
     alias: Mapped[str] = mapped_column(String)  # e.g. "us-gaap:SalesRevenueNet"
     source: Mapped[str] = mapped_column(String)  # xbrl | fir
     note: Mapped[str | None] = mapped_column(Text)
+
+
+class FactRow(Base):
+    """Ground-truth number from XBRL company facts (or FIR later); ADR 0023 columns.
+
+    `period` is canonical text: "YYYY-MM-DD/YYYY-MM-DD" (duration) or
+    "YYYY-MM-DD" (instant). `value` is in base units (USD, shares, USD/shares);
+    `scale` is the factor `value` must be multiplied by (1 for XBRL).
+    """
+
+    __tablename__ = "facts"
+    __table_args__ = (
+        UniqueConstraint("entity_id", "concept", "period", "unit", "accession_no"),
+        Index("ix_facts_lookup", "entity_id", "concept", "period_end"),
+    )
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    entity_id: Mapped[int] = mapped_column(ForeignKey("entities.id"))
+    concept: Mapped[str] = mapped_column(String)  # e.g. "us-gaap:Revenues"
+    period: Mapped[str] = mapped_column(String)
+    unit: Mapped[str] = mapped_column(String)  # e.g. "USD", "shares", "USD/shares"
+    value: Mapped[Any] = mapped_column(Numeric)
+    scale: Mapped[Any] = mapped_column(Numeric, default=1)
+    source: Mapped[str] = mapped_column(String)  # xbrl | fir
+    source_ref: Mapped[str | None] = mapped_column(Text)
+    filed_date: Mapped[date | None] = mapped_column(Date)
+    document_id: Mapped[int | None] = mapped_column(ForeignKey("documents.id", ondelete="SET NULL"))
+    period_start: Mapped[date | None] = mapped_column(Date)  # null for instants
+    period_end: Mapped[date] = mapped_column(Date)
+    form: Mapped[str | None] = mapped_column(String)  # 10-K, 10-Q, 8-K, ...
+    accession_no: Mapped[str] = mapped_column(String)
+    fy: Mapped[int | None] = mapped_column(Integer)
+    fp: Mapped[str | None] = mapped_column(String)  # FY | Q1 | Q2 | Q3
+    frame: Mapped[str | None] = mapped_column(String)  # e.g. CY2022, CY2022Q4I
 
 
 class EvalRunRow(Base):
