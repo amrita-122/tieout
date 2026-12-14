@@ -1,0 +1,32 @@
+# Stage-3 base: row-2 retrieval + citation IDs (context assembly, rank order), router and
+# verifier off. Isolates the prompt/citation change so the next rows measure only their
+# own technique (ADR 0022: on row-2 retrieval until stage 2 finishes).
+name: verified-base
+pipeline: verified
+index_version: struct-v1
+index:
+  builder: structured
+  parser: docling
+  size: 384
+  table_tokens: 400
+  context_headers: true
+  parent_child: false
+retrieval:
+  mode: dense
+  k: 5
+context:
+  budget_tokens: 6000
+  order: rank            # same order as row 2's plain prompt
+generation:
+  model: claude-haiku-5-5
+  max_tokens: 4096
+  context_headers: true
+router:
+  enabled: false
+verifier:
+  enabled: false
+facts:
+  policy: original        # value as first reported
+judge:
+  faithfulness: true      # ADR 0025 (eval-side, Sonnet)
+  model: claude-sonnet-5-5

@@ -23,16 +23,43 @@ import yaml
 from tieout.config import DERIVED_DIR, EVALS_DIR, REPO_ROOT, get_settings
 from tieout.db import EvalRunRow, session_factory
 from tieout.evals import metrics as M
+from tieout.evals.faithfulness import context_text, faithfulness
 from tieout.evals.financebench import Question, load_questions
 from tieout.evals.judge import judge
 from tieout.evals.split import file_sha256, load_split
 from tieout.index import naive as naive_index
+from tieout.index import structured as structured_index
 from tieout.index.embeddings import Embedder
 from tieout.llm.anthropic_provider import AnthropicProvider
 from tieout.llm.base import CostMeter
 from tieout.pipelines.naive import NaivePipeline
+from tieout.pipelines.rag import RagPipeline
+from tieout.pipelines.verified import VerifiedPipeline
 
 KS = (1, 3, 5)
+PIPELINES: dict[str, Any] = {
+    "naive": NaivePipeline,
+    "rag": RagPipeline,
+    "verified": VerifiedPipeline,
+}
+DRAFT_KEY = "numeric_match_draft"  # same metric on the pre-verifier draft (stage 3)
+FAITH_KEYS = ("faithfulness", "faithfulness_draft")  # OPEN_QUESTIONS #20, opt-in
+
+
+def build_index(cfg: dict[str, Any], meter: CostMeter) -> dict[str, int]:
+    """Build (or reuse) the config's index version. Paid: embeds any missing chunks."""
+    ic = dict(cfg["index"])
+    builder = ic.pop("builder", "naive")
+    if builder == "naive":
+        return naive_index.build(cfg["index_version"], ic["size"], ic["overlap"], meter=meter)
+    if builder == "structured":
+        ic.pop("parser", None)
+        return structured_index.build(
+            cfg["index_version"], structured_index.ChunkingConfig(**ic), meter=meter
+        )
+    raise SystemExit(f"unknown index builder {builder!r}")
+
+
 RUNS_LOG = EVALS_DIR / "runs.jsonl"
 
 
@@ -66,7 +93,8 @@ def score_question(q: Question, answer: str, pages: list[M.Page]) -> dict[str, A
 def aggregate(rows: list[dict[str, Any]], meter: CostMeter) -> dict[str, Any]:
     n = len(rows)
     out: dict[str, Any] = {"n": n}
-    keys = [k for k in rows[0]["scores"] if k not in ("numeric_applicable", "numeric_match")]
+    skip = ("numeric_applicable", "numeric_match", DRAFT_KEY, *FAITH_KEYS)
+    keys = [k for k in rows[0]["scores"] if k not in skip]
     for k in keys:
         vals = [r["scores"][k] for r in rows]
         out[k] = sum(vals) / n
@@ -77,35 +105,67 @@ def aggregate(rows: list[dict[str, Any]], meter: CostMeter) -> dict[str, Any]:
     out["numeric_n"] = len(num)
     out["numeric_match"] = sum(num) / len(num) if num else None
     out["numeric_match_ci95"] = M.bootstrap_ci([float(x) for x in num]) if num else None
+    draft = [
+        r["scores"][DRAFT_KEY]
+        for r in rows
+        if r["scores"]["numeric_applicable"] and r["scores"].get(DRAFT_KEY) is not None
+    ]
+    if draft:  # numeric match before the verifier, from the same run
+        out["numeric_match_before_verifier"] = sum(draft) / len(draft)
+        out["numeric_match_before_verifier_n"] = len(draft)
+
+    for fk in FAITH_KEYS:
+        vals = [r["scores"][fk] for r in rows if r["scores"].get(fk) is not None]
+        if vals:
+            out[fk] = sum(vals) / len(vals)
+            out[f"{fk}_n"] = len(vals)
 
     verdicts = [r["verdict"] for r in rows]
     judged = [v for v in verdicts if v is not None]
-    out["judge_failures"] = n - len(judged)
-    out["correct"] = sum(v == "correct" for v in verdicts) / n
-    out["correct_ci95"] = M.bootstrap_ci([float(v == "correct") for v in verdicts])
-    out["abstained"] = sum(v == "abstained" for v in verdicts) / n
+    if all(r.get("retrieval_only") for r in rows):  # no judge ran (ADR 0030)
+        out.update(correct=None, correct_ci95=None, abstained=None, judge_failures=0)
+    else:
+        out["judge_failures"] = n - len(judged)
+        out["correct"] = sum(v == "correct" for v in verdicts) / n
+        out["correct_ci95"] = M.bootstrap_ci([float(v == "correct") for v in verdicts])
+        out["abstained"] = sum(v == "abstained" for v in verdicts) / n
 
     lat = [r["latency_s"] for r in rows]
     out["latency_p50_s"] = M.percentile(lat, 50)
     out["latency_p95_s"] = M.percentile(lat, 95)
     per_q_stages = ("embed_query", "generate")
     out["usd_per_query"] = sum(meter.total_usd(s) for s in per_q_stages) / n
-    out["usd_judge_total"] = meter.total_usd("judge")
+    # every pipeline-side call (route, verifier, transforms too); judge and index excluded
+    pipeline_stages = [
+        s for s in meter.by_stage if s not in ("judge", "judge_faithfulness", "embed_index")
+    ]
+    out["usd_per_query_all"] = sum(meter.total_usd(s) for s in pipeline_stages) / n
+    out["usd_judge_total"] = meter.total_usd("judge") + meter.total_usd("judge_faithfulness")
     out["usd_index_build"] = meter.total_usd("embed_index")
     out["usd_total"] = meter.total_usd()
     out["cost_by_stage"] = meter.summary()
     return out
 
 
-def run(config_path: Path, split: str, limit: int | None, workers: int) -> dict[str, Any]:
+def run(
+    config_path: Path,
+    split: str,
+    limit: int | None,
+    workers: int,
+    with_faithfulness: bool = True,
+    retrieval_only: bool = False,
+) -> dict[str, Any]:
     cfg = yaml.safe_load(config_path.read_text())
+    if not with_faithfulness and cfg.get("judge", {}).get("faithfulness"):
+        cfg["judge"]["faithfulness"] = False  # --no-faithfulness; the logged config shows it
+    if retrieval_only:  # ADR 0030: no generation, no judge; the logged config shows it
+        cfg["eval"] = {"retrieval_only": True}
+        cfg.setdefault("judge", {})["faithfulness"] = False
     settings = get_settings()
     meter = CostMeter()
-    if cfg["pipeline"] != "naive":
+    if cfg["pipeline"] not in PIPELINES:
         raise SystemExit(f"unknown pipeline {cfg['pipeline']!r}")
-
-    ic = cfg["index"]
-    build_stats = naive_index.build(cfg["index_version"], ic["size"], ic["overlap"], meter=meter)
+    build_stats = build_index(cfg, meter)
 
     ids = set(load_split()[split])
     qs = [q for q in load_questions() if q.id in ids]
@@ -114,16 +174,46 @@ def run(config_path: Path, split: str, limit: int | None, workers: int) -> dict[
         qs = qs[:limit]
 
     llm = AnthropicProvider()
-    pipe = NaivePipeline(cfg, llm, Embedder(), meter)
+    pipe = PIPELINES[cfg["pipeline"]](cfg, llm, Embedder(), meter)
+    if retrieval_only and not hasattr(pipe, "retrieve_only"):
+        raise SystemExit(f"pipeline {cfg['pipeline']!r} has no retrieval-only mode")
     jc = cfg["judge"]
 
     def one(q: Question) -> dict[str, Any]:
-        res = pipe.run(q.question)
-        pages = [(c.doc_name, c.page_no) for c in res.retrieved]
-        verdict, ju = judge(
-            llm, jc["model"], q.question, q.answer, q.justification, res.answer, jc.get("effort")
-        )
-        meter.add("judge", ju)
+        res = pipe.retrieve_only(q.question) if retrieval_only else pipe.run(q.question)
+        # Score the top max(KS) of the ranked list, so MRR stays comparable across rows
+        # even when the prompt holds more chunks.
+        pages = [(c.doc_name, c.page_no) for c in res.retrieved][: max(KS)]
+        verdict = None
+        if not retrieval_only:
+            verdict, ju = judge(
+                llm,
+                jc["model"],
+                q.question,
+                q.answer,
+                q.justification,
+                res.answer,
+                jc.get("effort"),
+            )
+            meter.add("judge", ju)
+        scores = score_question(q, res.answer, pages)
+        if retrieval_only:
+            scores["numeric_applicable"], scores["numeric_match"] = False, None
+        if "draft" in res.info and scores["numeric_applicable"]:
+            scores[DRAFT_KEY] = M.numeric_match(res.info["draft"], q.answer)
+        if jc.get("faithfulness"):
+            ctx = context_text(res.retrieved, res.info)
+            fa, _, fu = faithfulness(llm, jc["model"], res.answer, ctx, jc.get("effort"))
+            meter.add("judge_faithfulness", fu)
+            scores["faithfulness"] = fa
+            draft = res.info.get("draft")
+            if draft is not None:
+                if draft == res.answer:
+                    scores["faithfulness_draft"] = fa
+                else:
+                    fd, _, fu2 = faithfulness(llm, jc["model"], draft, ctx, jc.get("effort"))
+                    meter.add("judge_faithfulness", fu2)
+                    scores["faithfulness_draft"] = fd
         return {
             "id": q.id,
             "question_type": q.question_type,
@@ -133,11 +223,13 @@ def run(config_path: Path, split: str, limit: int | None, workers: int) -> dict[
             "refused": res.refused,
             "retrieved": [asdict(c) | {"content": c.content[:300]} for c in res.retrieved],
             "gold_pages": [[e.doc_name, e.page] for e in q.evidence],
-            "scores": score_question(q, res.answer, pages),
+            "scores": scores,
             "verdict": verdict.verdict if verdict else None,
             "verdict_reason": verdict.reason if verdict else None,
             "latency_s": res.latency_s,
             "stage_latency_s": res.stage_latency_s,
+            "info": res.info,
+            "retrieval_only": retrieval_only,
         }
 
     with ThreadPoolExecutor(max_workers=workers) as pool:
@@ -150,7 +242,9 @@ def run(config_path: Path, split: str, limit: int | None, workers: int) -> dict[
         by_type[t] = {
             "n": len(sub),
             "page_recall@5": sum(r["scores"]["page_recall@5"] for r in sub) / len(sub),
-            "correct": sum(r["verdict"] == "correct" for r in sub) / len(sub),
+            "correct": (
+                None if retrieval_only else sum(r["verdict"] == "correct" for r in sub) / len(sub)
+            ),
         }
     agg["by_question_type"] = by_type
 
@@ -201,10 +295,20 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("--split", choices=["dev", "test"], required=True)
     p.add_argument("--limit", type=int, default=None, help="first N questions (smoke tests)")
     p.add_argument("--workers", type=int, default=6)
+    p.add_argument(
+        "--no-faithfulness", action="store_true", help="skip the Sonnet faithfulness judge"
+    )
+    p.add_argument(
+        "--retrieval-only",
+        action="store_true",
+        help="retrieval metrics only: no generation, no judge (dev tuning, ADR 0030)",
+    )
     a = p.parse_args(argv)
     if a.split == "test" and a.limit:
         sys.exit("test runs are full runs only")
-    rec = run(a.config, a.split, a.limit, a.workers)
+    if a.split == "test" and a.retrieval_only:
+        sys.exit("retrieval-only runs are for dev tuning")
+    rec = run(a.config, a.split, a.limit, a.workers, not a.no_faithfulness, a.retrieval_only)
     m = rec["metrics"]
     show = [
         "n",
@@ -215,10 +319,14 @@ def main(argv: list[str] | None = None) -> None:
         "ndcg@5",
         "numeric_n",
         "numeric_match",
+        "numeric_match_before_verifier",
+        "faithfulness",
+        "faithfulness_draft",
         "correct",
         "correct_ci95",
         "abstained",
         "usd_per_query",
+        "usd_per_query_all",
         "usd_total",
         "latency_p50_s",
         "latency_p95_s",
@@ -226,7 +334,8 @@ def main(argv: list[str] | None = None) -> None:
     ]
     print(
         json.dumps(
-            {"run_id": rec["run_id"], "git_sha": rec["git_sha"]} | {k: m[k] for k in show}, indent=2
+            {"run_id": rec["run_id"], "git_sha": rec["git_sha"]} | {k: m.get(k) for k in show},
+            indent=2,
         )
     )
 

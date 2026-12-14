@@ -1,0 +1,43 @@
+# Stage-3 verifier row re-run on the final stage-2 retrieval (ADR 0022): prefilter + multi-query
+# (+ router sub-questions) + two-stage + context assembly (8 chunks, edges). Router, facts, verifier as facts_verifier.yaml.
+name: facts-verifier-final
+pipeline: verified
+index_version: struct-v1
+index:
+  builder: structured
+  parser: docling
+  size: 384
+  table_tokens: 400
+  context_headers: true
+  parent_child: false
+retrieval:
+  mode: dense
+  prefilter: true
+  k: 5
+  query_transform: multi_query
+  candidates: 50
+  two_stage:
+    docs: 3
+    pages: 10
+    second_weight: 0.5
+context:
+  k: 8
+  budget_tokens: 6000
+  order: edges
+generation:
+  model: claude-haiku-5-5
+  max_tokens: 4096
+  context_headers: true
+router:
+  enabled: true
+  model: claude-haiku-5-5
+verifier:
+  enabled: true
+  model: claude-haiku-5-5
+  entail_model: claude-haiku-5-5
+  retries: 1
+facts:
+  policy: original
+judge:
+  faithfulness: true
+  model: claude-sonnet-5-5

@@ -1,0 +1,24 @@
+# Ablation row 3: + parent–child retrieval (children embedded, parents returned)
+name: parent_child
+pipeline: rag
+index_version: struct-pc-v1
+index:
+  builder: structured
+  parser: docling
+  size: 384
+  table_tokens: 400
+  context_headers: true
+  parent_child: true
+  child_size: 128          # embedded children
+  parent_max: 1500         # parent = one (page, section) group, split above this
+retrieval:
+  mode: dense
+  k: 5
+  candidates: 50           # children fetched before collapsing to k parents
+  return_parents: true
+generation:
+  model: claude-haiku-5-5
+  max_tokens: 4096
+  context_headers: true
+judge:
+  model: claude-sonnet-5-5

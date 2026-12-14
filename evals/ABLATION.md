@@ -2,20 +2,26 @@
 
 One row per technique, one commit per row. Each row is **reported on test** (BRIEF.md › Evaluation). Dev numbers are listed separately because they are what tuning uses.
 
-Source: `evals/runs.jsonl` (run ids are also in the `eval_runs` DB table). Correct and Numeric match are fractions of the split. $/query covers query embedding plus generation; the judge and the index build are excluded. Metric definitions: [METRICS.md](METRICS.md).
+Commits were re-hashed on 2026-12-11 (trailer removal); run SHAs are pre-rewrite, see [REWRITTEN_SHAS.md](REWRITTEN_SHAS.md). Source: `evals/runs.jsonl` (run ids are also in the `eval_runs` DB table). Correct and Numeric match are fractions of the split. $/query covers query embedding plus generation; the judge and the index build are excluded. Metric definitions: [METRICS.md](METRICS.md).
 
 ## Test (locked split, n = 75)
 
 | Configuration | Doc R@5 | Page R@5 | MRR | nDCG@5 | Numeric match | Correct | $/query | p95 latency | Run |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | Naive: fixed 512-token chunks, dense top-5 | 0.867 | 0.300 [0.21, 0.40] | 0.182 | 0.203 | 0.459 (n=37) | 0.400 [0.29, 0.51] | $0.00058 | 4.8 s | 3 @ b4ddf4c |
-| + structure chunking + context headers | | | | | | | | | |
-| + metadata pre-filters | | | | | | | | | |
-| + hybrid (full-text + dense, RRF) | | | | | | | | | |
-| + query rewrite / multi-query / HyDE | | | | | | | | | |
-| + rerank | | | | | | | | | |
-| + doc → page → chunk | | | | | | | | | |
-| + facts route + calculator + verifier | | | | | | | | | |
+| + structure chunking (384) + context headers (row 2) | 0.920 | 0.380 [0.28, 0.49] | 0.228 | 0.263 | 0.514 (n=37) | 0.520 [0.41, 0.63] | $0.00044 | 4.6 s | 56 @ 1c7796a |
+| + parent–child (128-token children → parents ≤1500) — not in stack (no dev gain) | 0.907 | 0.407 [0.30, 0.52] | 0.251 | 0.289 | 0.486 (n=37) | 0.560 [0.45, 0.67] | $0.00052 | 4.1 s | 57 @ 1c7796a |
+| + metadata pre-filters (entity + fiscal year, SQL) — **in stack** | 0.960 | 0.440 [0.33, 0.55] | 0.279 | 0.312 | 0.514 (n=37) | 0.573 [0.47, 0.68] | $0.00044 | 4.8 s | 58 @ 1c7796a |
+| + hybrid: Postgres FTS + dense, RRF k=60 — not in stack (dev page R@5 lower) | 0.973 | 0.500 [0.39, 0.60] | 0.339 | 0.368 | 0.568 (n=37) | 0.587 [0.48, 0.69] | $0.00054 | 5.0 s | 59 @ 1c7796a |
+| + multi-query (best of 5 transforms on dev) — **in stack** | 0.947 | 0.638 [0.53, 0.74] | 0.452 | 0.480 | 0.649 (n=37) | 0.720 [0.61, 0.81] | $0.00056 (all) | 6.6 s | 60 @ 1c7796a |
+| + two-stage doc → page → chunk — **in stack** | 0.960 | 0.762 [0.67, 0.84] | 0.567 | 0.593 | 0.622 (n=37) | 0.653 [0.55, 0.76] | $0.00054 (all) | 6.1 s | 61 @ 1c7796a |
+| + rerank bge-reranker-base, top 30 — not in stack | 0.973 | 0.631 [0.53, 0.73] | 0.353 | 0.411 | 0.541 (n=37) | 0.680 [0.57, 0.77] | $0.00062 (all) | 14.9 s | 62 @ 1c7796a |
+| + rerank bge-reranker-v2-m3, top 30 — not in stack | 0.947 | 0.660 [0.55, 0.76] | 0.415 | 0.461 | 0.568 (n=37) | 0.693 [0.59, 0.79] | $0.00064 (all) | 47.3 s | 63 @ 7ffec1d |
+| + context assembly (8 chunks, edges order, citation ids) — **final stage-2 stack** | 0.973 | 0.756 [0.66, 0.84] | 0.532 | 0.568 | 0.676 (n=37) | 0.693 [0.59, 0.79] | $0.00071 (all) | 27.0 s | 64 @ 7ffec1d |
+| Stage-3 base on row-2 retrieval (structure chunks + citation ids; superseded by the final row below, ADR 0022; abstained 0.453) | 0.920 | 0.380 [0.28, 0.49] | 0.228 | 0.263 | 0.378 (n=37) [0.24, 0.54] | 0.387 [0.28, 0.51] | $0.00052 (all) | 5.1 s | 19 @ 7db4f12 |
+| + facts route + calculator (on row-2 retrieval; abstained 0.120) | 0.907 | 0.407 [0.31, 0.51] | 0.244 | 0.283 | 0.676 (n=37) [0.51, 0.81] | 0.707 [0.60, 0.80] | $0.00098 (all) | 11.4 s | 20 @ 7db4f12 |
+| + claim verifier, ⚠ policy B (on row-2 retrieval; faithfulness 0.897 → 0.905; abstained 0.173) | 0.907 | 0.440 [0.33, 0.55] | 0.271 | 0.312 | 0.676 → 0.676 (n=37) [0.51, 0.81] | 0.707 [0.60, 0.80] | $0.00181 (all) | 22.8 s | 21 @ 95dc0bb |
+| **+ claim verifier on the final stage-2 stack** (router + facts + calculator + verifier, ⚠ policy B; ADR 0022 re-run; faithfulness 0.869 → 0.877; abstained 0.107) | 0.973 | 0.756 [0.67, 0.84] | 0.520 | 0.563 | 0.676 → 0.649 (n=37) [0.49, 0.81] | 0.733 [0.63, 0.83] | $0.00201 (all) | 22.8 s | 65 @ 7ffec1d |
 | + bounded agent loop | | | | | | | | | |
 
 ## Dev (n = 75)
@@ -23,5 +29,43 @@ Source: `evals/runs.jsonl` (run ids are also in the `eval_runs` DB table). Corre
 | Configuration | Doc R@5 | Page R@5 | MRR | nDCG@5 | Numeric match | Correct | Abstained | $/query | p95 latency | Run |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | Naive | 0.880 | 0.327 [0.23, 0.43] | 0.231 | 0.249 | 0.231 (n=26) | 0.360 [0.25, 0.47] | 0.560 | $0.00061 | 5.4 s | 2 @ b4ddf4c |
+| + structure chunking (384) + context headers | 0.947 | 0.493 [0.39, 0.61] | 0.325 | 0.358 | 0.269 (n=26) | 0.453 [0.35, 0.56] | 0.427 | $0.00044 | 4.4 s | 5 @ 6ab7475 |
+| + parent–child (128-token children → parents ≤1500) | 0.933 | 0.413 [0.31, 0.53] | 0.321 | 0.338 | 0.269 (n=26) | 0.440 [0.32, 0.55] | 0.427 | $0.00054 | 6.0 s | 7 @ 98f872f |
+| Row 2 size variant: 256-token chunks (dev only) | 0.907 | 0.473 [0.37, 0.58] | 0.311 | 0.345 | 0.231 (n=26) | 0.400 [0.29, 0.51] | 0.440 | $0.00043 | 5.1 s | 8 @ 5f268b2 |
+| Row 2 size variant: 512-token chunks (dev only) | 0.907 | 0.480 [0.37, 0.59] | 0.304 | 0.340 | 0.269 (n=26) | 0.427 [0.32, 0.55] | 0.453 | $0.00046 | 5.2 s | 9 @ 5f268b2 |
+| Stage-3 base: row 2 + citation ids, router/verifier off (faithfulness 0.844) | 0.933 | 0.480 [0.37, 0.59] | 0.312 | 0.345 | 0.269 (n=26) | 0.387 [0.28, 0.49] | 0.493 | $0.00053 | 6.2 s | 14 @ 67f56ae |
+| + facts route + calculator (router, get_fact; faithfulness 0.900) | 0.920 | 0.460 [0.35, 0.57] | 0.326 | 0.350 | **0.885 (n=26)** [0.73, 1.00] | **0.707 [0.60, 0.80]** | 0.147 | $0.00095 (all) | 10.5 s | 15 @ 0f4ead5 |
+| + claim verifier (Haiku split + entailment; **buggy corrections, see run notes**; faithfulness 0.891 → 0.873) | 0.960 | 0.513 [0.41, 0.63] | 0.354 | 0.384 | 0.885 → 0.885 (n=26) | 0.653 [0.55, 0.76] | 0.227 | $0.00188 (all) | 25.0 s | 16 @ b50cfd8 |
+| + claim verifier, fixed (faithfulness 0.904 → 0.907; ⚠ in 66/75 answers) | 0.920 | 0.440 [0.33, 0.55] | 0.335 | 0.353 | 0.885 → 0.885 (n=26) | 0.693 [0.59, 0.79] | 0.160 | $0.00182 (all) | 18.1 s | 17 @ 5b9a10a |
+| + verifier ⚠ policy B (ADR 0027; no faithfulness pass; ⚠ in 52/75 answers) | 0.920 | 0.440 [0.33, 0.55] | 0.317 | 0.339 | 0.885 → 0.885 (n=26) | 0.653 [0.55, 0.76] | 0.187 | $0.00182 (all) | 19.2 s | 18 @ f15fe0c |
+| Stage-2 stack, on row 2: + metadata pre-filters (entity + fiscal year in SQL, relaxed if empty) — **kept** | 0.933 | 0.567 [0.46, 0.67] | 0.382 | 0.416 | 0.269 (n=26) | 0.467 [0.36, 0.57] | 0.413 | $0.00044 (all) | 4.6 s | 24 @ 32e6f56 |
+| + hybrid: Postgres FTS + dense, RRF k=60 (k tuned 20/60/100, runs 25–27) — not kept | 0.973 | 0.533 [0.43, 0.64] | 0.372 | 0.389 | 0.308 (n=26) | 0.453 [0.35, 0.56] | 0.480 | $0.00052 (all) | 5.7 s | 29 @ 073b233 |
+| + hybrid: bm25s + dense, RRF k=60 (ADR 0011, dev only) — not kept | 0.973 | 0.553 [0.45, 0.65] | 0.380 | 0.406 | 0.269 (n=26) | 0.453 [0.35, 0.57] | 0.440 | $0.00043 (all) | 5.2 s | 30 @ 073b233 |
+| + query rewrite — not kept | 0.973 | 0.693 [0.59, 0.79] | 0.581 | 0.590 | 0.462 (n=26) | 0.573 [0.47, 0.68] | 0.293 | $0.00047 (all) | 6.4 s | 36 @ 12dffa7-dirty |
+| + multi-query (question + 3 paraphrases, RRF) — **kept** | 0.987 | 0.727 [0.63, 0.81] | 0.555 | 0.574 | 0.385 (n=26) | 0.573 [0.47, 0.68] | 0.280 | $0.00052 (all) | 5.9 s | 38 @ 676c743 |
+| + HyDE — not kept | 0.960 | 0.647 [0.55, 0.74] | 0.570 | 0.562 | 0.577 (n=26) | 0.587 [0.48, 0.69] | 0.187 | $0.00070 (all) | 8.8 s | 40 @ 676c743 |
+| + decomposition — not kept | 0.960 | 0.620 [0.52, 0.72] | 0.457 | 0.473 | 0.346 (n=26) | 0.440 [0.33, 0.55] | 0.440 | $0.00048 (all) | 6.4 s | 41 @ 676c743 |
+| + routing (numeric → table search) — not kept | 0.960 | 0.600 [0.49, 0.70] | 0.440 | 0.467 | 0.462 (n=26) | 0.480 [0.37, 0.60] | 0.360 | $0.00056 (all) | 6.4 s | 42 @ 676c743 |
+| + two-stage doc → page → chunk, on pre-filters + multi-query (docs 3, pages 10, w 0.5; tuned runs 44–48) — **kept** | 0.973 | 0.787 [0.71, 0.87] | 0.599 | 0.627 | 0.538 (n=26) | 0.560 [0.45, 0.67] | 0.333 | $0.00053 (all) | 6.3 s | 49 @ e0012bd |
+| + rerank bge-reranker-base, top 30, after two-stage — not kept | 0.973 | 0.640 [0.54, 0.74] | 0.430 | 0.470 | 0.308 (n=26) | 0.573 [0.47, 0.68] | 0.320 | $0.00059 (all) | 14.7 s | 50 @ 50000d6 |
+| + rerank bge-reranker-v2-m3, top 30, after two-stage — not kept | 0.987 | 0.720 [0.62, 0.81] | 0.464 | 0.523 | 0.385 (n=26) | 0.560 [0.45, 0.67] | 0.267 | $0.00061 (all) | 58.9 s | 51 @ 50000d6 |
+| + context assembly, on two-stage (dedupe, 8 chunks, 6k budget, edges order, citation ids) — **kept** | 1.000 | 0.773 [0.69, 0.85] | 0.635 | 0.649 | 0.654 (n=26) | 0.600 [0.49, 0.71] | 0.253 | $0.00069 (all) | 7.1 s | 54 @ a29b200 |
+
+### Stage-2 test notes (2026-12-12)
+
+- Every test row was run once, after all dev tuning was finished (runs 56–65). No test failure was inspected.
+- **Stack decisions came from dev only** (ADR 0030). On test, hybrid (0.500) scores slightly above pre-filters alone (0.440), within the CIs; it stays out of the stack because dev decided.
+- **Page R@5: 0.300 (naive) → 0.756 (final stack)**. The largest steps are multi-query (+0.20 over pre-filters) and two-stage (+0.12). Both rerankers lower page R@5 again (0.631 / 0.660 vs 0.762), as on dev.
+- **Context assembly row p95 27.0 s** vs 7.1 s on dev, with the same code and per-query cost. Likely API latency during the run, not the pipeline. Worth re-checking in stage 5's latency work.
+- **Verifier re-run (row 65) vs the row-2-retrieval version (row 21):** correct 0.707 → 0.733, abstained 0.173 → 0.107, page R@5 0.440 → 0.756. Numeric match fell 0.676 → 0.649 after the verifier, one question of 37 (25 → 24). Faithfulness 0.877 is lower than row 21's 0.905, probably because eight excerpts instead of five give the judge more claims to check. Whether that gap is judge noise is not established.
+- **SHA labels:** run 63 is logged at `7ffec1d`, a docs-only commit (ADRs 0031–0033) made while it ran. The code is identical to `1c7796a`.
+
+### Stage-2 dev notes (2026-12-12)
+
+- **Stacking rule (ADR 0030):** a technique stays in the stack only if it raises dev page R@5 without lowering correctness beyond noise. "Not kept" rows are measured on the stack as it stood, and later rows are built without them. Final stack: structure chunks → pre-filters → multi-query → two-stage → context assembly.
+- **Retrieval-only tuning runs** (no generation or judge, about $0): row 2 re-check 22 (page R@5 0.480, which reproduces run 5 after the HNSW fix); pre-filters 23; RRF k 25–27; BM25 28; multi-query re-check 43 (0.707: LLM paraphrases vary run to run by about ±0.02); two-stage docs/weight 44–48; rerank before two-stage 52 (base 0.687) and 53 (v2-m3 0.700), neither better than two-stage alone.
+- **HNSW fix (commit 1b6d08a):** iterative scan is now always on. All index versions share one HNSW index, so before the fix a top-50 query returned about 42 rows at 0.84 recall vs exact search. Top-5 rows (all earlier rows) were unaffected (0.992 either way).
+- **SHA labels:** run 36 is logged as `12dffa7-dirty` because the reranker code was being written while it ran. The run loaded the clean `12dffa7` code at start, and the reranker is off in that config. Runs 36 and 38 straddle commit `676c743` for the same reason, with no behavioural difference.
+- **Rerankers hurt here:** both cross-encoders lower page R@5 whether they run before or after two-stage, and v2-m3 adds about 50 s p95 on CPU. They are kept as rows (ADR 0019 asks for both) but out of the stack.
 
 Brackets are bootstrap 95% CIs. For reference, the 2026 study's best page recall@5 baseline is 0.46. Its setup differs from ours, so the numbers aren't directly comparable.

@@ -5,59 +5,33 @@ Format: the problem, the options, Claude's recommendation, the stage where it bl
 
 ## Open
 
-### 1. Semantic cache false hits (blocks stage 5)
-"Gross margin" and "operating margin" questions embed close together, so a similarity-threshold cache could serve the wrong answer. The entity/period/ACL key in the brief does not catch this.
-- **Recommendation:**
-  - Start with an exact cache keyed on the normalized query (plus entity, period, acl_scope and index_version).
-  - Add the semantic layer only behind a high threshold.
-  - Report its false-hit rate on a probe set.
-
-### 2. Risk factors in 10-Qs (blocks stage 4)
-Most 10-Qs only say "no material changes to risk factors", so risk-factor diffs are effectively a 10-K feature.
-- **Recommendation:**
-  - Scope the risk-factor eval to 10-K → 10-K.
-  - For 10-Qs, show only any explicit updates they contain.
-  - State this in the README.
-
-### 3. Data-model gaps (blocks stage 2 migration)
-The brief's schema has no columns for:
-- (a) highlight bounding boxes for the evidence view, which `GET /pages/{id}` promises;
-- (b) `chunks.parent_id` for parent–child retrieval;
-- (c) a page render/PDF path.
-- **Recommendation:** add `pages.render_path`, `chunks.parent_id`, and `chunks.bbox jsonb` (page coordinates).
-
-### 4. Docling CPU parse time (stage 2)
-About 84 filings of roughly 100–300 pages each could take hours on CPU.
-- **Recommendation:**
-  - Cache parsed output keyed by raw_hash.
-  - Run parsing as a resumable batch.
-  - Timebox table-quality work as the brief says.
-
-### 5. Verifier cost and latency (stage 3)
-An LLM entailment check on every narrative claim multiplies calls per answer.
-- **Recommendation:**
-  - Batch all claims of one answer into one judge call.
-  - Measure $ and p95 with and without batching.
-  - Decide the rest from the numbers.
-
-### 7. pgvector version on RDS (stage 8)
-Iterative index scans, used for filtered top-k, need pgvector 0.8 or later.
-- **Recommendation:** pin pgvector ≥ 0.8 locally and confirm RDS support before stage 8. Fallback: raise `ef_search` / over-fetch k.
-
-### 8. Brief cleanups (anytime)
-The source doc has three small defects:
-- a stray "BM25" in the lexical-search row;
-- an empty byline;
-- the constraint "Every stage ends in something demoable;" is cut off mid-sentence.
-
-Separately, FinanceBench is licensed CC-BY-NC 4.0. That is fine for a portfolio, but the README must note it.
-- **Recommendation:** fix the source doc when convenient; BRIEF.md already annotates these.
-
-### 9. Local tooling (blocks stage 4 frontend)
-Node.js and psql are not installed (Docker is).
-- **Recommendation:** install Node LTS via Homebrew or nvm before stage 4. psql is optional (`docker exec` works).
+None right now.
 
 ## Resolved
+- **Semantic cache** → exact normalized-query cache keyed on query + entity + period + acl_scope + index_version; no semantic layer for now. Decided 2026-12-12, [ADR 0031](decisions/0031-exact-query-cache.md).
+- **Risk factors in 10-Qs** → risk-factor diffs and their eval cover 10-K → 10-K only; 10-Qs keep numeric diffs. Decided 2026-12-12, [ADR 0032](decisions/0032-risk-factors-10k-only.md).
+- **pgvector on RDS** → pgvector ≥ 0.8 locally; confirm RDS support before stage 8; fallback higher ef_search / over-fetch. Decided 2026-12-12, [ADR 0033](decisions/0033-pgvector-version-on-rds.md).
+- **Stage-2 spend** → one batch, $10 hard cap. Decided 2026-12-12, [ADR 0028](decisions/0028-stage-2-batch-spend.md).
+- **Ulta fiscal-year label** → keep FY2023 (the dev-only check showed FinanceBench uses the end-year convention; no change). Decided 2026-12-12, [ADR 0029](decisions/0029-ulta-fiscal-period-fix.md).
+- **Stage-2 ablation method** → 5 transforms on dev, best on test; stack only dev winners; retrieval-only k tuning; both rerankers. Decided 2026-12-12, [ADR 0030](decisions/0030-stage-2-ablation-method.md).
+- **Verifier ⚠ policy** → B: ⚠ on numbers and cited claims; uncited reasoning labelled `reasoning`; sweep accepts numbers equal to a cited fact. Decided 2026-12-12, [ADR 0027](decisions/0027-verifier-warning-policy.md).
+- **Stage-3 close** → run base, facts route and verifier rows on test now on row-2 retrieval (≈ $3.80, faithfulness on the verifier row); rerun the verifier row on the final retrieval config after stage 2. Decided 2026-12-12.
+- **Faithfulness** → eval-side Sonnet claim judge; plus `numeric_match_before_verifier`, `usd_per_query_all`. Decided 2026-12-12, [ADR 0025](decisions/0025-faithfulness-metric.md).
+- **Verifier models** → Haiku 5.5 for claim split + batched entailment; numbers checked in code. Decided 2026-12-12, [ADR 0026](decisions/0026-verifier-models.md).
+- **Stage-3 dev runs** → approved: three rows + smokes, with faithfulness (≈ $1.40). Decided 2026-12-12 (session log).
+- **Brief cleanups** → fix the source claude.ai doc now (stray "BM25", empty byline, cut-off sentence); README notes the FinanceBench CC-BY-NC 4.0 licence. Decided 2026-12-12.
+- **Local tooling** → install Node LTS (Homebrew); psql via `docker compose exec`. Decided 2026-12-12.
+- **Facts columns** → brief columns + period_start/period_end/form/accession_no/fy/fp/frame, nullable document_id, unique on (entity, concept, period, unit, accession). Decided 2026-12-11, [ADR 0023](decisions/0023-facts-table-columns.md).
+- **First SEC requests** → ~33 requests (company_tickers + companyfacts per company), ≤5/s, cached. Decided 2026-12-11, [ADR 0024](decisions/0024-first-sec-requests.md).
+- **Stage order** → start stage 3 before the remaining stage-2 retrieval rows, on row-2 retrieval; verifier test row re-run on the final retrieval config. Decided 2026-12-11, [ADR 0022](decisions/0022-stage-3-before-stage-2-retrieval-rows.md).
+- **FTS text** → index context header + content. Decided 2026-12-08, [ADR 0021](decisions/0021-fts-indexes-context-header.md).
+- **Injection quarantine** → JSONL under `data/derived/quarantine/`, simple regex rules; revisit in stage 5. Decided 2026-12-08, [ADR 0017](decisions/0017-quarantine-jsonl.md).
+- **Table metadata** → new `chunks.meta jsonb`. Decided 2026-12-08, [ADR 0018](decisions/0018-chunks-meta-jsonb.md).
+- **Retrieval deps** → sentence-transformers (both bge rerankers as separate rows, CPU torch, HF_HOME cache) + bm25s eval-only. Decided 2026-12-08, [ADR 0019](decisions/0019-reranker-and-bm25-deps.md).
+- **Stage-2 eval spend** → ask before every paid run. Decided 2026-12-08, [ADR 0020](decisions/0020-eval-spend-ask-per-run.md).
+- **Docling dependency** → add `docling`, OCR off, accurate TableFormer; pypdfium2 for page renders. Decided 2026-12-08, [ADR 0014](decisions/0014-docling-parser.md).
+- **Data-model gaps** → add `chunks.bbox jsonb`, `chunks.parent_id`, `pages.render_path`. Decided 2026-12-08, [ADR 0015](decisions/0015-stage-2-schema-additions.md).
+- **Docling parse time** → cache Docling JSON by raw_hash in `data/derived/`, resumable batch. Decided 2026-12-08, [ADR 0016](decisions/0016-docling-parse-cache.md).
 - **LLM provider** → Anthropic: Haiku 5.5 generates, Sonnet 5.5 judges. Decided 2026-12-07, [ADR 0007](decisions/0007-llm-provider-anthropic.md).
 - **Stage order** → change report before production layer. Decided 2026-12-07, [ADR 0008](decisions/0008-stage-order-report-before-production.md).
 - **Pages for HTML filings** → render to PDF with headless Chromium. Decided 2026-12-07, [ADR 0009](decisions/0009-html-filings-rendered-to-pdf.md).

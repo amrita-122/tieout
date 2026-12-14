@@ -80,15 +80,18 @@ def load_document(
     )
     s.add(doc)
     s.flush()
-    with pymupdf.open(PDF_DIR / f"{doc_name}.pdf") as pdf:
-        for i, page in enumerate(pdf):
-            # Postgres text cannot hold NUL; PyMuPDF emits it for some glyphs.
-            text = page.get_text().replace("\x00", "")
-            s.add(
-                PageRow(document_id=doc.id, page_no=i, page_hash=sha256_text(text), text_clean=text)
-            )
+    for i, text in enumerate(pymupdf_pages(doc_name)):
+        s.add(PageRow(document_id=doc.id, page_no=i, page_hash=sha256_text(text), text_clean=text))
     s.flush()
     return doc
+
+
+def pymupdf_pages(doc_name: str) -> list[str]:
+    """Raw PyMuPDF text per page. The naive row chunks this, never pages.text_clean,
+    which stage-2 ingestion overwrites with Docling-cleaned text."""
+    with pymupdf.open(PDF_DIR / f"{doc_name}.pdf") as pdf:
+        # Postgres text cannot hold NUL; PyMuPDF emits it for some glyphs.
+        return [page.get_text().replace("\x00", "") for page in pdf]
 
 
 def build(
@@ -125,10 +128,11 @@ def build(
             pages = s.scalars(
                 select(PageRow).where(PageRow.document_id == doc.id).order_by(PageRow.page_no)
             ).all()
+            raw = pymupdf_pages(name)
             pending = [
                 (p, c)
                 for p in pages
-                for c in fixed_token_chunks(p.text_clean, size, overlap)
+                for c in fixed_token_chunks(raw[p.page_no], size, overlap)
                 if c.strip()
             ]
             vectors, usage = embedder.embed([c for _, c in pending])

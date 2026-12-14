@@ -1,0 +1,30 @@
+# Stage-2 row: + rerank, bge-reranker-base on CPU, top 30 (ADR 0019), on prefilter + multi-query + two-stage
+name: rerank-base
+pipeline: rag
+index_version: struct-v1
+index:
+  builder: structured
+  parser: docling
+  size: 384
+  table_tokens: 400
+  context_headers: true
+  parent_child: false
+retrieval:
+  mode: dense
+  prefilter: true
+  k: 5
+  query_transform: multi_query
+  candidates: 50
+  two_stage:
+    docs: 3
+    pages: 10
+    second_weight: 0.5
+  rerank:
+    model: BAAI/bge-reranker-base
+    top_n: 30
+generation:
+  model: claude-haiku-5-5
+  max_tokens: 4096
+  context_headers: true
+judge:
+  model: claude-sonnet-5-5

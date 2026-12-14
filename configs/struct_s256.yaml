@@ -1,0 +1,20 @@
+# Row 2 size variant: chunk size 256 (dev only; compare to struct.yaml at 384)
+name: struct-s256
+pipeline: rag
+index_version: struct-s256-v1
+index:
+  builder: structured
+  parser: docling          # ADR 0014 (OCR off)
+  size: 256                # size variant of row 2 (dev only)
+  table_tokens: 400        # table parts: row-group splits with repeated headers
+  context_headers: true    # "<company> | <doc type> <period> | <section> [| Table …] | page N"
+  parent_child: false
+retrieval:
+  mode: dense
+  k: 5
+generation:
+  model: claude-haiku-5-5
+  max_tokens: 4096
+  context_headers: true
+judge:
+  model: claude-sonnet-5-5

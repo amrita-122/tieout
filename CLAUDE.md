@@ -90,7 +90,7 @@ Stack per BRIEF.md and ADRs:
 - **LLMs:** Anthropic Haiku 5.5 for generation and Sonnet 5.5 as judge, behind one provider interface (ADR 0007).
 - **Tooling:** Langfuse, React + TypeScript (`web/`), the official MCP Python SDK, Docker Compose, GitHub Actions.
 
-Local machine notes: Docker is installed. Node and psql are not installed yet; node is needed by stage 4 (see OPEN_QUESTIONS).
+Local machine notes: Docker is installed. Node v26 (LTS, Homebrew) is installed for stage 4. psql is not installed: use `docker compose exec -T db psql -U tieout -d tieout`.
 
 ### Commands
 ```

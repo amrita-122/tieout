@@ -1,8 +1,9 @@
 """Database models and session helpers.
 
 Tables follow the data model in docs/BRIEF.md (Data model section). Stage 1
-creates only what the eval harness and naive baseline need: entities,
-documents, pages, chunks, index_versions, eval_runs.
+created entities, documents, pages, chunks, index_versions, eval_runs. Stage 2
+adds concept_aliases, the ADR 0015 columns (chunks.bbox, chunks.parent_id,
+pages.render_path) and chunks.meta (ADR 0018). Stage 3 adds facts (ADR 0023).
 """
 
 from __future__ import annotations
@@ -77,6 +78,7 @@ class PageRow(Base):
     page_no: Mapped[int] = mapped_column(Integer)  # 0-based, matches FinanceBench
     page_hash: Mapped[str] = mapped_column(String(64))
     text_clean: Mapped[str] = mapped_column(Text)
+    render_path: Mapped[str | None] = mapped_column(Text)  # ADR 0015, under data/derived/
 
 
 class IndexVersionRow(Base):
@@ -99,10 +101,13 @@ class ChunkRow(Base):
         ),
         Index("ix_chunks_tsv", "tsv", postgresql_using="gin"),
         Index("ix_chunks_index_version", "index_version"),
+        Index("ix_chunks_parent_id", "parent_id"),
     )
     id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
     document_id: Mapped[int] = mapped_column(ForeignKey("documents.id", ondelete="CASCADE"))
     page_id: Mapped[int] = mapped_column(ForeignKey("pages.id", ondelete="CASCADE"))
+    # ADR 0015: parent-child retrieval; null for top-level chunks.
+    parent_id: Mapped[int | None] = mapped_column(ForeignKey("chunks.id", ondelete="CASCADE"))
     section_path: Mapped[str | None] = mapped_column(Text)
     chunk_type: Mapped[str] = mapped_column(String, default="text")  # text | table
     content: Mapped[str] = mapped_column(Text)
@@ -111,9 +116,63 @@ class ChunkRow(Base):
     acl_scope: Mapped[str] = mapped_column(String, default="public")
     index_version: Mapped[str] = mapped_column(ForeignKey("index_versions.id"))
     embedding: Mapped[list[float] | None] = mapped_column(Vector(EMBED_DIM))
+    # ADR 0015: [{page_no, l, t, r, b}] in PDF points, top-left origin (Docling provenance).
+    bbox: Mapped[list[dict[str, Any]] | None] = mapped_column(JSONB)
+    # ADR 0018: structured metadata, e.g. table {caption, units, scale, period_columns, row_range}.
+    meta: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
     tsv: Mapped[Any] = mapped_column(
-        TSVECTOR, Computed("to_tsvector('english', content)", persisted=True)
+        TSVECTOR,
+        # ADR 0021: the context header is indexed too.
+        Computed(
+            "to_tsvector('english', coalesce(context_header, '') || ' ' || content)",
+            persisted=True,
+        ),
     )
+
+
+class ConceptAliasRow(Base):
+    """Hand-maintained map from a reported concept tag to its canonical concept."""
+
+    __tablename__ = "concept_aliases"
+    __table_args__ = (UniqueConstraint("source", "alias"),)
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    canonical: Mapped[str] = mapped_column(String)  # e.g. "Revenue"
+    alias: Mapped[str] = mapped_column(String)  # e.g. "us-gaap:SalesRevenueNet"
+    source: Mapped[str] = mapped_column(String)  # xbrl | fir
+    note: Mapped[str | None] = mapped_column(Text)
+
+
+class FactRow(Base):
+    """Ground-truth number from XBRL company facts (or FIR later); ADR 0023 columns.
+
+    `period` is canonical text: "YYYY-MM-DD/YYYY-MM-DD" (duration) or
+    "YYYY-MM-DD" (instant). `value` is in base units (USD, shares, USD/shares);
+    `scale` is the factor `value` must be multiplied by (1 for XBRL).
+    """
+
+    __tablename__ = "facts"
+    __table_args__ = (
+        UniqueConstraint("entity_id", "concept", "period", "unit", "accession_no"),
+        Index("ix_facts_lookup", "entity_id", "concept", "period_end"),
+    )
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    entity_id: Mapped[int] = mapped_column(ForeignKey("entities.id"))
+    concept: Mapped[str] = mapped_column(String)  # e.g. "us-gaap:Revenues"
+    period: Mapped[str] = mapped_column(String)
+    unit: Mapped[str] = mapped_column(String)  # e.g. "USD", "shares", "USD/shares"
+    value: Mapped[Any] = mapped_column(Numeric)
+    scale: Mapped[Any] = mapped_column(Numeric, default=1)
+    source: Mapped[str] = mapped_column(String)  # xbrl | fir
+    source_ref: Mapped[str | None] = mapped_column(Text)
+    filed_date: Mapped[date | None] = mapped_column(Date)
+    document_id: Mapped[int | None] = mapped_column(ForeignKey("documents.id", ondelete="SET NULL"))
+    period_start: Mapped[date | None] = mapped_column(Date)  # null for instants
+    period_end: Mapped[date] = mapped_column(Date)
+    form: Mapped[str | None] = mapped_column(String)  # 10-K, 10-Q, 8-K, ...
+    accession_no: Mapped[str] = mapped_column(String)
+    fy: Mapped[int | None] = mapped_column(Integer)
+    fp: Mapped[str | None] = mapped_column(String)  # FY | Q1 | Q2 | Q3
+    frame: Mapped[str | None] = mapped_column(String)  # e.g. CY2022, CY2022Q4I
 
 
 class EvalRunRow(Base):

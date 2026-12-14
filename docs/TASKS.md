@@ -4,7 +4,7 @@ Live build plan. Stage order follows [ADR 0008](decisions/0008-stage-order-repor
 
 Each task is ticked only when its check passes. Anything that hits the decision gate in CLAUDE.md goes to OPEN_QUESTIONS first.
 
-**Current stage:** 2 (ingestion + retrieval engine), not started.
+**Current stage:** 4 (change report + investigator agent + evidence UI). Stages 1–3 are done; stage 2 closed 2026-12-12 with the stage-3 verifier row re-run on the final retrieval stack (ADR 0022).
 
 ## Stage 1 — Eval harness + naive baseline
 Status: **done** (2026-12-07). Row 1 is in `evals/ABLATION.md`.
@@ -43,78 +43,80 @@ Status: **done** (2026-12-07). Row 1 is in `evals/ABLATION.md`.
 **Done when:** row 1 of the ablation table is filled from a single command (dev first, then one test run).
 
 ## Stage 2 — Ingestion + retrieval engine
-Status: not started
+Status: **done** (2026-12-12; branch `stage-2-ingestion-retrieval`). Test rows 56–64 in `evals/ABLATION.md`; final stack: structure chunks → pre-filters → multi-query → two-stage → context assembly (page R@5 0.300 → 0.756 on test).
 
 Ingestion:
-- [ ] Stage-2 schema migration:
-  - [ ] entities, documents, pages, chunks
-  - [ ] index_versions, concept_aliases
-  - [ ] proposed additions (bbox coordinates, `chunks.parent_id`, page render path). These need approval (OPEN_QUESTIONS #3).
-- [ ] Fetch with raw_hash and skip-on-same-hash.
-- [ ] Docling parse with page numbers. Cache parsed output by raw_hash (OPEN_QUESTIONS #4).
-- [ ] Store Docling bounding boxes for evidence highlights.
-- [ ] Clean:
-  - [ ] page furniture
-  - [ ] HTML junk
-  - [ ] unicode, ligatures, hyphens
-  - [ ] number normalization with scale metadata
-  - [ ] TOC/index page removal
-- [ ] Dedupe by page_hash.
-- [ ] Section paths from headings.
-- [ ] Tables as units:
-  - [ ] row-group splits with repeated headers
-  - [ ] caption, units/scale and period columns as metadata
-- [ ] Full metadata on every document and chunk.
-- [ ] Injection scan + quarantine. The scan only, using a simple rule set; red-team evaluation comes in stage 5.
-- [ ] Check: every FinanceBench doc ingests with pages intact, a 20-table header spot check passes, and a re-run is a no-op.
+- [x] Stage-2 schema migration (`68fcf182851b`):
+  - [x] entities, documents, pages, chunks (created in stage 1)
+  - [x] index_versions (stage 1), concept_aliases
+  - [x] `chunks.bbox`, `chunks.parent_id`, `pages.render_path` (ADR 0015)
+- [x] Fetch with raw_hash and skip-on-same-hash (`ingest/fetch.py`: allowlisted hosts, per-host rate limit, raw files never overwritten).
+- [x] Docling parse with page numbers (ADR 0014). Cache parsed output by raw_hash (ADR 0016). `ingest/parse.py`, resumable batch.
+- [x] Store Docling bounding boxes for evidence highlights.
+- [x] Clean (`ingest/clean.py`):
+  - [x] page furniture
+  - [x] HTML junk
+  - [x] unicode, ligatures, hyphens
+  - [x] number normalization with scale metadata
+  - [x] TOC/index page removal
+- [x] Dedupe by page_hash (within a document; re-uploads caught by raw_hash).
+- [x] Section paths from headings (`ingest/structure.py`).
+- [x] Tables as units (`ingest/tables.py`):
+  - [x] row-group splits with repeated headers
+  - [x] caption, units/scale and period columns as metadata
+- [x] Full metadata on every document and chunk.
+- [x] Injection scan + quarantine (ADR 0017, `ingest/scan.py`). The scan only, using a simple rule set; red-team evaluation comes in stage 5.
+- [x] Check: every FinanceBench doc ingests with pages intact, a 20-table header spot check passes, and a re-run is a no-op.
 
 Retrieval (one config toggle + one ablation row + one commit each, tuned on dev):
-- [ ] Structure-aware chunking + context headers.
-- [ ] Parent–child retrieval.
-- [ ] Metadata pre-filters (SQL), using pgvector iterative index scans.
-- [ ] Postgres FTS + dense hybrid with RRF (k=60, tune on dev).
-- [ ] Offline BM25 (`bm25s`) vs FTS ablation row on dev (ADR 0011).
-- [ ] Query transformation: rewrite, multi-query, HyDE, decomposition, routing.
-- [ ] Two-stage doc → page → chunk.
-- [ ] Rerank with bge-reranker (CPU) over the top 30–50, keeping 5–8.
-- [ ] Context assembly:
-  - [ ] dedupe
-  - [ ] parent expansion
-  - [ ] ordering
-  - [ ] token budget
-  - [ ] citation IDs
-  - [ ] delimiters
+- [x] Structure-aware chunking + context headers. Dev run 5, test run 56.
+- [x] Parent–child retrieval. Dev run 7 (no gain, left out of the stack), test run 57.
+- [x] Metadata pre-filters (SQL), using pgvector iterative index scans. Dev run 24, test run 58. Kept. (Iterative scan now always on: commit 1b6d08a, ADR 0033.)
+- [x] Postgres FTS + dense hybrid with RRF (k=60, tuned on dev: runs 25–27). Dev run 29, test run 59. Not kept (lower dev page R@5).
+- [x] Offline BM25 (`bm25s`) vs FTS ablation row on dev (ADR 0011). Dev run 30: page R@5 0.553 vs FTS 0.533, both below pre-filters alone.
+- [x] Query transformation: rewrite, multi-query, HyDE, decomposition, routing. Dev runs 36/38/40/41/42; multi-query best (kept), test run 60.
+- [x] Two-stage doc → page → chunk (tuned runs 44–48). Dev run 49, test run 61. Kept.
+- [x] Rerank with bge-reranker (CPU) over the top 30–50, keeping 5–8. Base: dev run 50, test run 62; v2-m3: dev run 51, test run 63. Both lower page R@5 (also when run before two-stage, runs 52–53). Not kept.
+- [x] Context assembly (dev run 54, test run 64; kept):
+  - [x] dedupe
+  - [x] parent expansion (code in place; inactive on the final stack because parent–child was left out)
+  - [x] ordering (edges)
+  - [x] token budget (6,000)
+  - [x] citation IDs
+  - [x] delimiters
 
 **Done when:** every stage can be toggled by config, and the ablation table has one row per technique on test.
 
 ## Stage 3 — Facts + verifier
-Status: not started
+Status: **done** (2026-12-12; branch `stage-3-facts-verifier`, cut from stage 2; ADR 0022). Test rows 19–21 in `evals/ABLATION.md`, on row-2 retrieval (provisional until stage 2 ends).
 
-- [ ] Facts table migration. XBRL companyfacts loader with rate limiting and caching (needs the SEC User-Agent string from the user, OPEN_QUESTIONS #10).
-- [ ] Concept alias map, hand-maintained and tested.
-- [ ] Period normalization:
-  - [ ] 3-month vs YTD durations
-  - [ ] instant vs duration facts
-  - [ ] non-calendar fiscal years
-- [ ] `get_fact` tool returning value + provenance, or not_found.
-- [ ] `calculator` tool (Python, no LLM math) returning the result + the formula used.
-- [ ] Router:
+Carried over: ~~re-run the verifier test row on the final retrieval config after stage 2 (ADR 0022)~~ done 2026-12-12, run 65 (correct 0.733); the "reasoning, not from the filings" label in the evidence UI (stage 4, ADR 0027).
+
+- [x] Facts table migration (`4c1f00124a9c`, ADR 0023). XBRL companyfacts loader with rate limiting and caching (`facts/xbrl.py`, ADR 0024).
+- [x] Concept alias map, hand-maintained and tested (`facts/aliases.py`, 31 concepts / 57 tags, mirrored into `concept_aliases`).
+- [x] Period normalization (`facts/periods.py`):
+  - [x] 3-month vs YTD durations
+  - [x] instant vs duration facts
+  - [x] non-calendar fiscal years
+- [x] `get_fact` tool returning value + provenance, or not_found (`facts/tools.py`).
+- [x] `calculator` tool (Python, no LLM math) returning the result + the formula used (`facts/tools.py`).
+- [x] Router (`pipelines/router.py`; one Haiku call → validated plan; code-only tests; dev row pending OQ #21):
   - narrative → retrieval
   - numeric → facts + calculator
   - multi-period/multi-entity → decompose
   - advice → refuse
   - out of scope → abstain
-- [ ] Claim verifier:
-  - [ ] atomic claim split
-  - [ ] numeric/comparative recompute with tolerance
-  - [ ] narrative entailment judge
-  - [ ] citation check
-  - [ ] abstain rule
-- [ ] Structured output contract (Pydantic).
-- [ ] Judge calibration:
-  - [ ] the user hand-labels 30 answers
-  - [ ] report the agreement rate
-- [ ] Measure verifier cost/latency; batch claims if needed (OPEN_QUESTIONS #5).
+- [x] Claim verifier (`verify/verifier.py`, `verify/numeric.py`; offline tests; dev row pending OQ #21):
+  - [x] atomic claim split
+  - [x] numeric/comparative recompute with tolerance
+  - [x] narrative entailment judge (batched per answer; model pending OQ #5)
+  - [x] citation check
+  - [x] abstain rule
+- [x] Structured output contract (Pydantic, `verify/contract.py`; rejects an unverified number without ⚠).
+- [x] Judge calibration (`evals/judge_calibration/RESULTS.md`):
+  - [x] the user hand-labels 30 answers
+  - [x] report the agreement rate: 93.3%, kappa 0.90 (90.0% if #25 is read by its note); faithfulness judge spot-checked (errs strict)
+- [x] Measure verifier cost/latency (run 17): ≈ $0.064 per 75 q (split + batched entailment, one call each), p95 10.5 → 18.1 s. Already batched.
 
 **Done when:** the verifier row is in the ablation table; numeric match and faithfulness are reported before and after the verifier on test; no unverified number is shown without ⚠.
 
@@ -131,7 +133,7 @@ Status: not started
   - [ ] Item 1A items
   - [ ] embedding + title similarity, Hungarian/greedy matching
   - [ ] LLM classification of low-similarity pairs
-  - [ ] 10-K focus (OPEN_QUESTIONS #2)
+  - [ ] 10-K → 10-K only (ADR 0032)
 - [ ] Planted-change eval set (ADR 0010), about 10 companies × consecutive filings:
   - [ ] Claude drafts candidate numeric changes and restatements
   - [ ] the **user hand-checks about 100** against the filing text
@@ -188,8 +190,7 @@ Status: not started
   - [ ] attack success rate with each defense on and off
 - [ ] Advice guardrail, rate limits, max input length, per-request token budget.
 - [ ] Cache:
-  - [ ] exact normalized-query cache
-  - [ ] semantic layer behind a threshold, with the false-hit rate measured (OPEN_QUESTIONS #1)
+  - [ ] exact normalized-query cache, keyed on query + entity + period + acl_scope + index_version (ADR 0031; no semantic layer)
   - [ ] invalidation on doc change
 - [ ] Langfuse tracing per stage. Eval runs link to their traces.
 - [ ] Structured JSON logs with redaction. Cost and latency per stage, query and report. Metrics page.
@@ -237,7 +238,7 @@ Status: not started
 
 - [ ] Render deploy for a fast public link (needs approval; costs money).
 - [ ] AWS:
-  - [ ] ECS Fargate, RDS + pgvector (confirm the iterative-scan version, OPEN_QUESTIONS #7)
+  - [ ] ECS Fargate, RDS + pgvector (confirm pgvector ≥ 0.8 for iterative scans, ADR 0033)
   - [ ] S3, Secrets Manager, EventBridge, CloudWatch
   - [ ] IaC in `infra/`
 - [ ] README:
@@ -259,6 +260,79 @@ Status: not started
 
 ## Session log
 <!-- newest first: YYYY-MM-DD — what was done — result/metric -->
+- 2026-12-12 — **Stage 2 done.** Decisions: ADRs 0028 (batch spend, $10 cap), 0029 (Ulta label stays FY2023: FinanceBench uses the end-year convention, dev-only check), 0030 (ablation method), 0031–0033 (the user's answers to OPEN_QUESTIONS #1, #2, #7). Stage-2 branch fast-forwarded to include stage 3.
+  - **Fix:** HNSW iterative scan always on. All index versions share one HNSW index, so unfiltered top-50 returned about 42 rows at 0.84 recall vs exact search; top-5 rows were unaffected (0.992).
+  - **Code:** `--retrieval-only` eval mode (free dev tuning); bge cross-encoder reranker with a sqlite score cache (`retrieval/rerank.py`, sentence-transformers per ADR 0019) and a `before_two_stage` toggle; the verified pipeline now applies the configured query transform plus the router's sub-questions. 182 tests pass.
+  - **Dev (runs 22–54):** page R@5 0.480 (row 2) → 0.567 pre-filters → 0.727 multi-query → 0.787 two-stage; context assembly correct 0.600. Not kept: hybrid FTS (0.533) and BM25 (0.553), rewrite/HyDE/decompose/route, both rerankers (0.640 / 0.720).
+  - **Test (runs 56–64, locked split):** page R@5 0.300 naive → 0.380 row 2 → 0.440 pre-filters → 0.638 multi-query → 0.762 two-stage → 0.756 + context assembly (correct 0.693). Rerankers 0.631 / 0.660.
+  - **Verifier re-run on the final stack (run 65, test):** correct **0.733** [0.63, 0.83] (was 0.707 on row-2 retrieval), abstained 0.107, numeric match 0.676 → 0.649 after the verifier (one question), faithfulness 0.869 → 0.877, $/query (all) $0.0020, p95 22.8 s.
+  - **Spend:** stage-2 runs 22–65 = $7.81 of the $10 cap.
+  - Hiccups: the context-assembly test row had p95 27 s vs 7 s on dev (same code; likely API latency); two runs carry SHA labels from commits made mid-run (code unchanged, noted in ABLATION.md).
+  - Next: stage 4. Nothing pushed.
+- 2026-12-12 — README rewritten as a current-state README (user approved; the final README stays a stage-8 task): architecture diagram with built/planned status, the question-answering flow, test results so far, ingestion/retrieval/facts/verifier summaries, eval discipline, local setup, roadmap and an early "where it still fails" section. No code or eval changes.
+- 2026-12-12 — **Stage 3 done. Test runs (locked split, row-2 retrieval):**
+  - Run 19, stage-3 base: correct 0.387 [0.28, 0.51], numeric match 0.378 (n=37), abstained 0.453.
+  - Run 20, + facts route + calculator: correct **0.707** [0.60, 0.80], numeric match **0.676** [0.51, 0.81], abstained 0.120; $/query (all) $0.00098, p95 11.4 s.
+  - Run 21, + verifier (policy B): numeric match 0.676 before = after; faithfulness 0.897 → 0.905 (within judge noise); correct 0.707; $/query (all) $0.00181, p95 22.8 s.
+  - Done-when met: verifier row in the table; numeric match and faithfulness before/after on test; the contract rejects any unverified number without ⚠.
+  - Reading: the facts route is the win (matches dev); the verifier adds safety labels, not accuracy, at ~2× cost and latency.
+  - Hiccups: a zsh word-splitting slip in the launch script (nothing ran); a `run()` parameter shadowed the faithfulness judge and crashed the first verifier test attempt (fixed + test). Spend today after run 17: ≈ $2.50 (dev run 18 $0.38, faithfulness spot-check $0.10, test runs $2.27, crashed attempt a few cents).
+  - Next session: stage 2 retrieval rows (metadata pre-filters first); each paid run needs approval (ADR 0020). OPEN_QUESTIONS #1, #2, #7 still open.
+- 2026-12-12 — **Run 18, verifier with ⚠ policy B (dev, no faithfulness, $0.38):** ⚠ in 52/75 answers (was 66); 72 claims labelled reasoning, 51 unsupported (was 97). Correct 0.653 vs 0.693 (run 17): the policy changes only ⚠ placement, so this is generation noise (CIs overlap). Numeric match 0.885 before = after; 1 verifier abstention.
+- 2026-12-12 — ADR 0027 (verifier ⚠ policy B): uncited reasoning → status `reasoning`, no ⚠; sweep accepts numbers equal to a cited fact; parser keeps "93.86 days"/"50 basis points", reads "10-Ks" as a form. Replay on run 17: answers with ⚠ 66 → 47. User approved closing stage 3 with test runs now on row-2 retrieval.
+- 2026-12-12 — Judge calibration: 30 hand labels vs Sonnet judge, agreement 93.3%, kappa 0.90 (judge errs strict; 2 disagreements). Faithfulness judge spot-check: 21 claims hand-checked, judge strict (2 false "unsupported"), no false "supported"; $0.10. Scorer now skips a sheet-name line above the CSV header.
+- 2026-12-12 — **Run 17, verifier fixed (dev):** no damage (0 corrections, 0 abstentions), correct 0.693 vs 0.707 without it (noise), numeric match 0.885 before = after, faithfulness 0.904 → 0.907. Cost: $/query (all) $0.00182 vs $0.00095; p95 18.1 s vs 10.5 s. **⚠ in 66/75 answers**: 97 claims unsupported, 87 "unclear"; 69 of them cite nothing (the model's reasoning, remarks about the excerpts), so they can't be checked.
+- 2026-12-12 — **Run 16, + claim verifier (dev):** no gain. Numeric match 0.885 before and after; faithfulness 0.891 (draft) → 0.873 (final); correct 0.653 vs run 15's 0.707 (within noise); abstained 0.227 (4 verifier abstentions); $/query (all) doubles to $0.00188; p95 10.5 → 25.0 s. Verifier cost itself ≈ $0.062/75 q (split $0.048, entail $0.014).
+  - **Bug found:** 10 of 11 "corrections" damaged correct answers: dates (12/31/2017, 2017-01-31), durations ("3-year") and formula constants ("× 100") were read as amounts and rewritten to fact values. ⚠ appeared in 57/75 answers. Fixed: dates masked, durations and formula constants skipped, corrections only for the same kind of quantity within 2× of the target, amount-free numeric claims checked as text. Offline replay on run 16's stored claims: 0 damaging corrections remain. Rerun needs approval (≈ $1.75).
+- 2026-12-12 — **Run 15, facts route + calculator (dev):** numeric match 0.269 → **0.885** [0.73, 1.00], correct 0.387 → **0.707** [0.60, 0.80] vs the stage-3 base (intervals don't overlap); abstained 0.49 → 0.15; faithfulness 0.900. By type: metrics-generated questions 0.92 correct. $/query (all) $0.00095, p95 10.5 s. Page R@5 0.46 (router sub-questions change retrieval slightly).
+  - Before it: a facts-route attempt crashed on a 9-fact plan (schema cap made the SDK raise); fixed by moving list caps into code + a provider safety net.
+  - The verifier run (16) then failed: **Anthropic credit balance too low**. Not logged; partial spend.
+- 2026-12-12 — Stage-3 dev runs started (approved #21), then **stopped over budget**:
+  - Smokes 10–13. Smoke 12 showed the verifier abstaining on 5/5 good drafts; fixed (table cells with a stated unit, facts as entailment evidence, abstain only on contradiction or an uncheckable core number); re-smoke 13: correct 3/5, abstained 1/5.
+  - Run 14 (stage-3 base, citation ids only): page R@5 0.480, correct 0.387 vs row 2's 0.453 (abstained 0.49 vs 0.43): the stricter cite-only prompt makes Haiku abstain more. Faithfulness 0.844.
+  - The faithfulness judge cost $0.72/run, not the estimated $0.15 (Sonnet reads every excerpt and lists each claim). The facts-route run was stopped part-way (not logged). Spend for #21 ≈ $1.7–2.0 vs ≈ $1.40 approved. Asked the user how to continue.
+  - User chose to continue as configured (faithfulness on both remaining rows, ≈ $2.70 more).
+  - Also: source brief fixed (cut-off sentence, stray "BM25"; byline already filled); Node v26 installed; README notes FinanceBench CC BY-NC 4.0; history force-pushed to GitHub.
+- 2026-12-11 — Faithfulness (OPEN_QUESTIONS #20 option A) implemented behind `judge.faithfulness: true`, off in every config until approved; scores draft and final answer against the context the pipeline showed. **Stopped here:** the rest of stage 3 waits on OPEN_QUESTIONS #5, #20, #21, the 30 hand labels, and the test-split run after stage 2 (ADR 0022). 159 tests pass.
+- 2026-12-11 — **Document metadata backfill** from the cached companyfacts (no new SEC requests, `facts/backfill.py`): 71/72 10-K/10-Q docs now have accession, filed date and period end, each written only when exactly one filing matches and its fiscal period end date appears on the document's cover page. 38,199 facts linked to their document. Existing values never overwritten.
+  - **Finding:** ULTABEAUTY_2023_10K's own FinanceBench link is the 10-K filed in 2023 (Ulta's fiscal 2022, ended Jan 2023), so its `fiscal_period` "FY2023" (from the file name) is probably one year off. Left unchanged and reported; it matters for the year pre-filter and fact lookups on Ulta questions.
+  - 8-Ks and earnings releases (12 docs) skipped: no XBRL fiscal tags to match.
+- 2026-12-11 — Self-review fixes in the verifier: a small bare number can no longer "match" a large fact (no unit guessing under 3 significant digits, none for uncited facts); a mismatch is corrected only when exactly one cited value fits (percent ↔ calculation); form names, Item/Note/page references and days of the month are not treated as numbers; router table search is a separate toggle (off). 154 tests pass.
+- 2026-12-11 — **Router, verifier, output contract, stage-3 pipeline** (code + offline tests; no paid runs):
+  - `pipelines/verified.py`: route → `get_fact` + calculator (F#/K# ids in a `<facts>` block) → row-2 retrieval with citation ids → draft → verifier (split, numeric recompute, batched entailment, citation check, final ⚠ sweep) → 1 retry → abstain with what was searched. Returns a validated `Answer`.
+  - Offline end-to-end tests on the real DB (scripted LLM, stored vectors): a wrong draft "$50.0 billion" for Nike FY2023 is corrected to "$51.2 billion [F1]" from XBRL; advice is refused without retrieval; an uncheckable core claim retries once, then abstains. 147 tests pass.
+  - Configs for three cumulative dev rows (`verified_base`, `facts_route`, `facts_verifier`); waiting on OPEN_QUESTIONS #5, #20, #21. Harness now also reports `numeric_match_before_verifier` and `usd_per_query_all` (flagged in #20).
+  - Judge calibration sheet prepared: 30 dev answers, one per question, 10 per judge verdict, blind (key gitignored).
+  - Implementation choices: numbers matching a cited excerpt count as verified (noted on the claim); a number that cites a fact but disagrees is corrected to the fact; numbers never claimed get ⚠ by the sweep; non-exact claim quotes never cover numbers; abstain only when the core claim is unsupported/unverified after the retry.
+- 2026-12-11 — **Facts tools:** alias map, period normalization, `get_fact`, `calculator`. 124 tests pass.
+  - Spot checks: 16/16 known values right, including Nike FY2023 (Jun–May) $51,217M, Best Buy FY2023 (ends 2023-01-28) $46,298M, Foot Locker FY2022 (ends Jan 2023) $8,759M, Pfizer Q2 2023 3-month $12,734M vs 6-month $31,015M.
+  - FY2022 coverage over 32 companies: Revenue, NetIncome, TotalAssets, OperatingCashFlow, EPSDiluted 32/32; OperatingIncome 26; CapEx 29; CostOfRevenue 25; Inventory 22→25 with added aliases; LongTermDebt 23; GrossProfit 16 (many filers don't report a gross-profit line). Banks have no current assets/COGS.
+  - Implementation choices: fiscal period end dates come from each company's own 10-K/10-Q tags (no calendar inference); default policy returns the value as first reported, with `policy="latest"` and `as_reported_in=<accession>`; Q4 3-month values are not derived (the calculator does that, visibly); near-miss tags are deliberately not aliased.
+  - Commit history rewritten to drop the Claude co-author trailer (user request); old→new SHAs in `evals/REWRITTEN_SHAS.md`; `backup/*` branches kept; remote not force-pushed.
+- 2026-12-11 — **Facts loaded:** 33 SEC requests (tickers + 32 companyfacts, ≤5/s, cached in `data/raw/sec/`); 897,430 facts for 32/32 companies, every entityName verified; spot check 3M FY2022 Revenues = $34,229M (10-K 0000066740-23-000014). Later filings' restatements kept as separate rows (e.g. 3M FY2022 revenue shows $26,161M in the FY2024 10-K after the Solventum spin-off). Implementation: hand-maintained ticker map with fallback CIKs for Activision (delisted), Block (ticker now XYZ), Foot Locker.
+- 2026-12-11 — Stage order changed (ADR 0022): stage 3 starts now on row-2 retrieval; stage-2 retrieval rows resume later.
+- 2026-12-10 — **Stage 2 dev runs** (approved spend; total ≈ $1.83 of ≈ $2.04, index builds included):
+  - Row 2 struct-384 + headers (run 5): page R@5 0.327 → 0.493, correct 0.360 → 0.453 vs naive; cheaper and faster.
+  - Row 3 parent–child (run 7): page R@5 0.413, correct 0.440 — no gain over row 2, higher cost and p95 (6.0 s).
+  - Size variants (runs 8, 9): 256 → 0.473 / 0.400; 512 → 0.480 / 0.427 (page R@5 / correct). 384 stays the default.
+  - Smoke runs 4 and 6 passed. Several runs failed mid-build on OpenAI 429s (concurrent builds) and DNS outages; builds resume per document, so runs now go one at a time.
+- 2026-12-08 — **Ingestion check PASS** on all 84 FinanceBench docs (Docling batch done, 12,013 pages):
+  - 84/84 ingested with pages intact; 0 gold evidence pages missing; table header spot check 20/20; second run 84/84 unchanged; 0 units quarantined.
+  - **Ingest v2** (`da5dfce`): Item lines that Docling labels as text become headings (not TOC lines ending in a page number); scale notes are no longer headings; tables without their own scale take the last scale note in their Item (`scale_source: "section"`). Tables with no scale: Costco 84% → 18%, Boeing 70% → 9%.
+  - Note: WALMART_2019_10K has 32 empty pages; they are blank in the PDF itself (checked with PyMuPDF).
+  - **Metadata gaps:** FinanceBench gives no filed date, accession number or period end for most docs; filling them needs SEC EDGAR lookups (outward-facing, not done). `period_end` is never guessed.
+  - First smoke run failed on a transient OpenAI connection error before embedding anything (no cost); rerun.
+- 2026-12-08 — Stage 2 ingestion + retrieval code (no paid runs yet):
+  - **Decisions:** quarantine JSONL (ADR 0017); `chunks.meta` (ADR 0018); reranker/bm25s deps with conditions (ADR 0019); spend approved per run (ADR 0020); FTS indexes context header (ADR 0021).
+  - **Ingestion:** fetch (allowlist, rate limit, skip-on-same-hash); Docling parse cache (OCR off, ~0.7 s/page on 8 CPU threads, batch running); clean/dedupe/section paths/tables/metadata/injection scan → pages in DB + units in `data/derived/units/`. Re-run is a no-op on the 16 docs ingested so far; table spot check 20/20 on the partial set (full check pending the batch).
+  - **Retrieval code:** structure chunker + context headers, parent–child, SQL pre-filters (iterative scan), FTS, RRF, BM25 (eval-only), query transforms, two-stage, context assembly; all config toggles in `pipelines/rag.py`. 88 tests pass.
+  - **Filter extraction on dev:** 0 wrong entity/year filters; 6/75 questions name no company (no filter).
+  - **Implementation choices:** naive index now chunks raw PyMuPDF text (pages hold Docling text after stage-2 ingest); page dedupe is within a document only (cross-document dedupe would hide gold pages); quarantined text is also kept out of `pages.text_clean`; `pages.render_path` stays null until the stage-4 evidence view renders pages on demand; BM25 runs unstemmed (no PyStemmer).
+  - **Approved spend:** rows 2–3 index + dev, two size variants, smoke runs (≈ $2.04).
+- 2026-12-08 — Stage 2 started on branch `stage-2-ingestion-retrieval`:
+  - **Decisions:** Docling with OCR off (ADR 0014); schema additions bbox/parent_id/render_path (ADR 0015); Docling cache by raw_hash (ADR 0016).
+  - **Schema migration** `68fcf182851b`: concept_aliases table + the three ADR 0015 columns; upgrade/downgrade round-trip and `alembic check` clean. 23 tests pass.
+  - **Implementation choices:** concept_aliases columns are `canonical, alias, source (xbrl|fir), note`, unique on (source, alias) — the brief names the table but not its columns; FK named `fk_chunks_parent_id` so downgrade works.
 - 2026-12-07 — **Stage 1 done.** Live runs completed:
   - Smoke-tested all providers: Haiku, Sonnet structured output, OpenAI embeddings.
   - **Fixes:**
