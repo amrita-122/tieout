@@ -161,7 +161,7 @@ Status: **in progress** (branch `stage-4-change-report`; plan decisions ADRs 003
 ## Stage 5 — Production layer  *(was stage 4)*
 Status: in progress (branch `stage-5-production`, cut from stage 4; ADR 0040)
 
-- [ ] Postgres-backed job queue + worker (library choice needs approval).
+- [x] Postgres-backed job queue + worker (ADR 0043: own `jobs` table, `jobs/queue.py` + `jobs/worker.py`).
 - [ ] EDGAR submissions polling: new accession numbers become ingest jobs.
 - [ ] HTML → PDF rendering of live filings with headless Chromium (ADR 0009).
 - [ ] Incremental indexing:
@@ -260,6 +260,7 @@ Status: not started
 
 ## Session log
 <!-- newest first: YYYY-MM-DD — what was done — result/metric -->
+- 2026-12-16 — Job queue + worker (`jobs/queue.py`, `jobs/worker.py`): enqueue idempotent on dedupe_key; claim via FOR UPDATE SKIP LOCKED with DB-clock leases; heartbeat; stalled-lease takeover (counts as an attempt; dead when out of attempts); exponential backoff 30 s → 1 h, dead after max_attempts; worker keeps the lease alive in a thread, records tracebacks' last line; per-window schedule for the EDGAR poll. 7 DB tests (incl. 5 concurrent claimers over 30 jobs). 251 tests pass.
 - 2026-12-16 — **Stage 5 started** (branch `stage-5-production`, cut from stage 4; ADR 0040). Plan approved; ADRs 0041–0048 (EDGAR fixtures first, tooling, own job queue, ACL roles, red-team method, advice guardrail, poll scope, schema). Deps playwright + langfuse (Chromium headless shell installed locally). Langfuse self-hosting turned out heavy (7 services, ≥ 16 GiB): OPEN_QUESTIONS #35. Migration `7d4d91263583`: jobs, tombstones, cache_entries, entities.poll_cursor/last_polled_at; round-trip + `alembic check` clean. 244 tests pass.
 - 2026-12-15 — **Stage 4 started** (branch `stage-4-change-report`). Plan approved; decisions recorded as ADRs 0034 (deps + PNG page renders), 0035 (change-report scope + change eval set), 0036 (agent measurement), 0037 (`changes` columns). No code or spend yet.
 - 2026-12-15 — Change eval split locked (`evals/changes/split.json`, 8 dev / 8 test pairs; risk pairs Adobe FY17, Nike FY19 dev, American Water FY21, Coca-Cola FY22 test). Numeric diffs + restatements + value locator (table units, scale-aware, Item 8 preferred). Numeric sheet: 112 rows (16 pairs × 7 concepts), every XBRL value located on a page; 3 rows have no XBRL value (Nike/JPM operating income, JPM 3-month operating cash flow). **Waiting on the user's hand check.** 202 tests pass.
