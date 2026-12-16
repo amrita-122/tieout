@@ -205,7 +205,8 @@ def run(
             scores[DRAFT_KEY] = M.numeric_match(res.info["draft"], q.answer)
         if jc.get("faithfulness"):
             ctx = context_text(res.retrieved, res.info)
-            fa, _, fu = faithfulness(llm, jc["model"], res.answer, ctx, jc.get("effort"))
+            two = res.info.get("draft") not in (None, res.answer)  # a 2nd call reuses ctx
+            fa, _, fu = faithfulness(llm, jc["model"], res.answer, ctx, jc.get("effort"), two)
             meter.add("judge_faithfulness", fu)
             scores["faithfulness"] = fa
             draft = res.info.get("draft")
@@ -213,7 +214,7 @@ def run(
                 if draft == res.answer:
                     scores["faithfulness_draft"] = fa
                 else:
-                    fd, _, fu2 = faithfulness(llm, jc["model"], draft, ctx, jc.get("effort"))
+                    fd, _, fu2 = faithfulness(llm, jc["model"], draft, ctx, jc.get("effort"), True)
                     meter.add("judge_faithfulness", fu2)
                     scores["faithfulness_draft"] = fd
         return {

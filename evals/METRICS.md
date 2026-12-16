@@ -40,7 +40,7 @@ A retrieved chunk is **relevant** when its (document, 0-based page) is one of th
 - **Numeric match before verifier**: the numeric-match metric above, applied to the pre-verifier draft (`info["draft"]`) of the same run.
 - **$/query (all)** (`usd_per_query_all`): every pipeline-side call per query (router, verifier, query transforms, embedding, generation); judge calls and the index build are excluded. `usd_per_query` keeps its definition above.
 
-## Stage 4 additions: change detection (**proposed**, awaiting the user's approval)
+## Stage 4 additions: change detection (approved 2026-12-15, ADR 0038)
 Code: `src/tieout/evals/change_score.py`. Eval set: `evals/changes/` (ADRs 0010, 0035). Reported per change type on the locked test split, after dev.
 - **Items scored:**
   - numeric and restatement: the hand-checked (pair, concept) rows of `numeric_sheet.csv`;

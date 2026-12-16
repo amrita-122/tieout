@@ -5,17 +5,7 @@ Format: the problem, the options, Claude's recommendation, the stage where it bl
 
 ## Open
 
-- **#31. Change-detection metric definitions (stage 4; blocks reporting).** Drafted in `evals/METRICS.md` › Stage 4 additions, marked *proposed*. One deviation from the approved plan: the plan said the materiality threshold is "tuned on dev", but gold "material move" labels are derived from your checked values with the same rule the detector uses. Tuning the rule would move gold and prediction together, so it can't be tuned against the labels. The metric therefore measures whether XBRL-based detection reproduces what the filing text shows, and the rule (±10%, $10M / $0.05 per share floor) stays a product setting. Risk-matching thresholds (w, threshold, unchanged cut) can still be tuned on the dev risk labels.
-  - *Option A (recommended):* approve the definitions as drafted.
-  - *Option B:* define gold materiality independently (you label "material: yes/no" per row from your own judgement). The rule could then be tuned on dev, but labelling takes more effort and the labels are subjective.
-- **#32. Stage-4 paid runs (blocks step 8).** Estimated ≈ $5.9 in total, above the plan's $3–4:
-  - FinanceBench agent: smoke (5 q) ≈ $0.05; dev, no faithfulness ≈ $0.5; test, with faithfulness (like run 65) ≈ $2.1;
-  - risk lines for the 15 10-K reports, including the risk sheet's embeddings: ≈ $0.07;
-  - explanations, plain and agent, dev and test (≈ 265 change lines): ≈ $1.5;
-  - explanation faithfulness, Sonnet on 25 sampled explanations per mode per split: ≈ $1.7.
-  - *Option A (recommended):* one stage-4 batch with a hard cap of $7 (like ADR 0028), run in the order above; dev before test; I report after each run and stop at the cap.
-  - *Option B:* approve each run separately (ADR 0020).
-  - *Option C:* the same batch without explanation faithfulness (≈ $4.2), reporting only ✓/⚠/— rates and cost.
+None right now.
 
 ## Parked (revisit after stage 4)
 Not decided; parked by the user on 2026-12-15. Each needs the user's approval (and an ADR) before any code or paid run. If either changes the final retrieval or generation stack, re-run the verifier test row (as run 65) and stage 4's agent-vs-pipeline row.
@@ -37,6 +27,8 @@ Not decided; parked by the user on 2026-12-15. Each needs the user's approval (a
   - *Do first (free, dev only):* check the 17 gold-in-context abstentions: strict cite-or-abstain prompt vs broken table chunks (e.g. PAYPAL_2022_10K p.61 balance-sheet chunk has "Current liabilities:" with no line items) vs the model. Fixing chunks or the prompt may be cheaper than Opus.
 
 ## Resolved
+- **#31 Change-detection metric definitions** → approved as drafted; the materiality rule is a fixed product setting (not tuned); risk-matching parameters are tuned on dev. Decided 2026-12-15, [ADR 0038](decisions/0038-change-detection-metrics.md).
+- **#32 Stage-4 paid runs** → one batch, user cap $7, enforced at $6.00 because the account balance is $6.60; prompt caching for the judge's shared context. Decided 2026-12-15, [ADR 0039](decisions/0039-stage-4-spend-batch.md).
 - **Stage-4 dependencies** → langgraph, fastapi, uvicorn, scipy (explicit); web: Vite + React + TS + react-router + vitest; evidence pages as pypdfium2 PNG renders with CSS highlight boxes (no react-pdf). Decided 2026-12-15, [ADR 0034](decisions/0034-stage-4-dependencies.md).
 - **Change-report scope + eval set** → reports only where the previous comparable filing is in the corpus (15 10-K pairs + JPM 10-Q pair); split by company 5/5, locked; ~100 hand-checked numeric rows; risk-factor labels on 4 pairs. Decided 2026-12-15, [ADR 0035](decisions/0035-change-eval-set.md).
 - **Agent measurement** → FinanceBench agent row vs run 65, plus plain vs agent explanations on the change set (≈ $3–4, each run approved). Decided 2026-12-15, [ADR 0036](decisions/0036-agent-measurement.md).

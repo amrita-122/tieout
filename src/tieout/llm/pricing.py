@@ -17,14 +17,16 @@ class Price:
     long_threshold: int | None = None
     long_input: float | None = None
     long_output: float | None = None
+    # cache reads as a share of the input price (docs: 0.05 on Opus/Sonnet 5.5, else 0.1)
+    cache_read_mult: float = 0.1
 
 
 PRICES: dict[str, Price] = {
     "claude-haiku-5-5": Price(
         0.10, 0.50, long_threshold=100_000, long_input=0.50, long_output=2.50
     ),
-    "claude-sonnet-5-5": Price(2.00, 10.00),
-    "claude-opus-5-5": Price(4.00, 20.00),
+    "claude-sonnet-5-5": Price(2.00, 10.00, cache_read_mult=0.05),
+    "claude-opus-5-5": Price(4.00, 20.00, cache_read_mult=0.05),
     # OpenAI embeddings (input only). Approximate: verify on OpenAI's pricing page.
     "text-embedding-3-small": Price(0.02, 0.0),
 }
@@ -46,7 +48,7 @@ def cost_usd(
         inp, out = p.long_input or inp, p.long_output or out
     usd = (
         input_tokens * inp
-        + cache_read_tokens * inp * 0.1
+        + cache_read_tokens * inp * p.cache_read_mult
         + cache_write_tokens * inp * 1.25
         + output_tokens * out
     )

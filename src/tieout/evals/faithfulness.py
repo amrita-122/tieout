@@ -57,16 +57,28 @@ def context_text(retrieved: list[dict[str, Any]] | list[Any], info: dict[str, An
 
 
 def faithfulness(
-    llm: LLMProvider, model: str, answer: str, context: str, effort: str | None = None
+    llm: LLMProvider,
+    model: str,
+    answer: str,
+    context: str,
+    effort: str | None = None,
+    cache: bool = False,
 ) -> tuple[float | None, int, Usage]:
-    """(supported share or None, number of claims, usage)."""
+    """(supported share or None, number of claims, usage).
+
+    `cache=True` caches the CONTEXT prefix (prompt caching), for callers that judge a
+    second answer against the same context within minutes (draft vs final). The text the
+    judge sees is unchanged."""
+    prefix = f"CONTEXT:\n{context}\n\n"
+    kw: dict[str, Any] = {"cache_prefix": prefix} if cache else {}
     out, resp = llm.parse(
         model=model,
         system=FAITH_SYSTEM,
-        user=f"CONTEXT:\n{context}\n\nANSWER:\n{answer}",
+        user=f"{prefix}ANSWER:\n{answer}",
         schema=_Faith,
         max_tokens=4000,
         effort=effort,
+        **kw,
     )
     if out is None or not out.claims:
         return None, 0, resp.usage

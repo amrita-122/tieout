@@ -48,13 +48,27 @@ class AnthropicProvider:
         return "".join(b.text for b in resp.content if b.type == "text")
 
     def _kwargs(
-        self, model: str, system: str, user: str, max_tokens: int, effort: str | None
+        self,
+        model: str,
+        system: str,
+        user: str,
+        max_tokens: int,
+        effort: str | None,
+        cache_prefix: str | None = None,
     ) -> dict[str, Any]:
+        content: Any = user
+        if cache_prefix and user.startswith(cache_prefix) and len(cache_prefix) < len(user):
+            # Same text, split in two blocks: the shared prefix is cached (5-minute TTL)
+            # for the next call that repeats it, e.g. the judge's draft vs final answer.
+            content = [
+                {"type": "text", "text": cache_prefix, "cache_control": {"type": "ephemeral"}},
+                {"type": "text", "text": user[len(cache_prefix) :]},
+            ]
         kw: dict[str, Any] = {
             "model": model,
             "max_tokens": max_tokens,
             "system": system,
-            "messages": [{"role": "user", "content": user}],
+            "messages": [{"role": "user", "content": content}],
         }
         if effort:
             kw["output_config"] = {"effort": effort}
@@ -83,11 +97,13 @@ class AnthropicProvider:
         schema: type[T],
         max_tokens: int = 4096,
         effort: str | None = None,
+        cache_prefix: str | None = None,
     ) -> tuple[T | None, LLMResponse]:
         t0 = time.perf_counter()
         try:
             resp = self.client.messages.parse(
-                output_format=schema, **self._kwargs(model, system, user, max_tokens, effort)
+                output_format=schema,
+                **self._kwargs(model, system, user, max_tokens, effort, cache_prefix),
             )
         except ValidationError:
             # Output that breaks the schema is a parse failure (callers fall back), not a

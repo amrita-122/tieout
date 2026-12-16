@@ -56,3 +56,23 @@ def test_context_of_rebuilds_what_the_model_saw() -> None:
     c = context_of(inv)
     assert "[F1] Corning NetIncome p: 1 USD" in c and "[K1] a - b = 1" in c
     assert '<document id="C1" source="D" page="3">' in c
+
+
+def test_cache_prefix_splits_user_message_without_changing_text() -> None:
+    from tieout.llm.anthropic_provider import AnthropicProvider
+
+    prov = object.__new__(AnthropicProvider)  # no client needed to build kwargs
+    kw = prov._kwargs("m", "sys", "CONTEXT:\nabc\n\nANSWER:\nx", 10, None, "CONTEXT:\nabc\n\n")
+    blocks = kw["messages"][0]["content"]
+    assert blocks[0]["cache_control"] == {"type": "ephemeral"}
+    assert "".join(b["text"] for b in blocks) == "CONTEXT:\nabc\n\nANSWER:\nx"
+    plain = prov._kwargs("m", "sys", "u", 10, None)
+    assert plain["messages"][0]["content"] == "u"
+
+
+def test_sonnet_cache_reads_priced_at_005() -> None:
+    from tieout.llm.pricing import cost_usd
+
+    # 10K cached tokens: Sonnet 5.5 reads at 0.05x of $2/MTok, Haiku 5.5 at 0.1x of $0.10/MTok
+    assert abs(cost_usd("claude-sonnet-5-5", 0, 0, cache_read_tokens=10_000) - 0.001) < 1e-12
+    assert abs(cost_usd("claude-haiku-5-5", 0, 0, cache_read_tokens=10_000) - 0.0001) < 1e-12

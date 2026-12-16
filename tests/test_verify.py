@@ -41,6 +41,7 @@ class ScriptedLLM:
         schema: type[T],
         max_tokens: int = 4096,
         effort: str | None = None,
+        cache_prefix: str | None = None,
     ) -> tuple[T | None, LLMResponse]:
         self.calls.append(schema.__name__)
         out = self.outputs[schema.__name__].pop(0)
