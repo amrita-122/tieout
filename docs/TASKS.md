@@ -129,11 +129,11 @@ Status: **in progress** (branch `stage-4-change-report`; plan decisions ADRs 003
   - [x] YoY same-period comparison
   - [x] materiality threshold (±10% + absolute floor, configurable; defaults, untuned)
 - [x] Restatement detection: same (entity, concept, period) with a new value (relative tolerance 0.05%).
-- [ ] Risk-factor splitting and matching:
-  - [ ] Item 1A items
-  - [ ] embedding + title similarity, Hungarian/greedy matching
-  - [ ] LLM classification of low-similarity pairs
-  - [ ] 10-K → 10-K only (ADR 0032)
+- [ ] Risk-factor splitting and matching (`changes/risk.py`; thresholds tuned once dev labels exist):
+  - [x] Item 1A items (headings + one-sentence risk-worded title paragraphs; categories kept as metadata)
+  - [x] embedding + title similarity, Hungarian matching (scipy)
+  - [x] LLM classification of low-similarity pairs (Haiku, cached; near-identical text = unchanged by rule)
+  - [x] 10-K → 10-K only (ADR 0032)
 - [ ] Planted-change eval set (ADRs 0010, 0035): 15 consecutive 10-K pairs (10 companies) + JPM 10-Q pair, split by company 5/5:
   - [x] Claude drafts candidate numeric changes and restatements (`evals/changes/numeric_sheet.csv`, 112 rows; instructions in `evals/changes/README.md`)
   - [ ] the **user hand-checks about 100** against the filing text
@@ -262,6 +262,7 @@ Status: not started
 <!-- newest first: YYYY-MM-DD — what was done — result/metric -->
 - 2026-12-15 — **Stage 4 started** (branch `stage-4-change-report`). Plan approved; decisions recorded as ADRs 0034 (deps + PNG page renders), 0035 (change-report scope + change eval set), 0036 (agent measurement), 0037 (`changes` columns). No code or spend yet.
 - 2026-12-15 — Change eval split locked (`evals/changes/split.json`, 8 dev / 8 test pairs; risk pairs Adobe FY17, Nike FY19 dev, American Water FY21, Coca-Cola FY22 test). Numeric diffs + restatements + value locator (table units, scale-aware, Item 8 preferred). Numeric sheet: 112 rows (16 pairs × 7 concepts), every XBRL value located on a page; 3 rows have no XBRL value (Nike/JPM operating income, JPM 3-month operating cash flow). **Waiting on the user's hand check.** 202 tests pass.
+- 2026-12-15 — Risk factors (`changes/risk.py`): Item 1A splitter developed on dev filings only (13 docs: Adobe, Corning, Nike, Verizon, Walmart; 12–36 items each, no empty bodies); Hungarian matcher on w·cos + (1−w)·title sim (defaults w 0.7, threshold 0.6, unchanged cut 0.95, untuned); Haiku classifier with a disk cache; vector cache by content hash. All 25 10-Ks: 667 items, ≈250k tokens (≈ $0.005 to embed; not run yet, needs approval). 206 tests pass.
 - 2026-12-15 — Deps added (ADR 0034); `changes` migration `702513bff1be` (ADR 0037 columns, cascade on document delete), round-trip + `alembic check` clean. 183 tests pass.
 - 2026-12-15 — Comparable-filing rule (`changes/comparable.py`): same entity + base form (+ same fiscal quarter for 10-Qs), earlier period, amendments replace originals, superseded skipped; consecutive = period ends 365 ± 21 days. DB check: 16 pairs (15 10-K + 1 10-Q) over 11 companies, as ADR 0035. Implementation choice: an unlinked /A of the same period beats its original.
 - 2026-12-15 — Reranker analysis (dev outputs only, no code or paid runs): reranking after two-stage repeats pages in the top 5 (distinct pages 5.00 → 3.80), reranking first mixes score scales, the rerankers favour prose over tables; correctness unchanged. On run 54 the gold page was in context for 69/75 yet 27 not correct (generation is the bottleneck). Parked as OPEN_QUESTIONS P1 (rerank then diversify) and P2 (Opus generator) until after stage 4. Next: stage 4 in a new session.
