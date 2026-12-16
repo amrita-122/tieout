@@ -143,12 +143,12 @@ Status: **in progress** (branch `stage-4-change-report`; plan decisions ADRs 003
   - [x] plan → retrieve → draft → verify → decide
   - [x] caps: 2 retries, $ budget per run (private tee meter), timeout
 - [ ] Measure the agent vs the plain pipeline (ADR 0036): FinanceBench row vs run 65, and plain vs agent explanations on the change set.
-- [ ] REST endpoints:
-  - [ ] /entities
-  - [ ] /entities/{id}/documents
-  - [ ] /documents/{id}/changes
-  - [ ] /changes/{id}/evidence
-  - [ ] /pages/{id}
+- [x] REST endpoints (`api/app.py`; ACL = SQL pre-filter on documents.acl_scope, role fixed to public until stage 5):
+  - [x] /entities
+  - [x] /entities/{id}/documents
+  - [x] /documents/{id}/changes
+  - [x] /changes/{id}/evidence
+  - [x] /pages/{id} (+ /pages/{id}/image: pypdfium2 PNG, cached, raw_hash-checked; fills pages.render_path)
 - [ ] Frontend setup:
   - [ ] React + TS in `web/` (Vite, react-router, vitest; ADR 0034)
   - [ ] page viewer: pypdfium2 PNG renders + CSS highlight boxes (ADR 0034)
@@ -266,6 +266,7 @@ Status: not started
 - 2026-12-15 — Report builder (`changes/report.py`, `--all/--doc`, `--no-risk`): material YoY moves + restatements + risk lines with evidence on both sides, replaced per filing in one transaction. Numeric run: 184 lines over 16 reports, $0; re-run gives an identical row hash. Locator now requires the concept's label words (an equal number on another line was highlighted: Corning R&D) and falls back to prose numbers with $/scale; dev evidence on both sides 96/99. Numeric sheet regenerated before any labelling (only Verizon EPS pages changed, now blank). 210 tests pass.
 - 2026-12-15 — **Investigator** (code + offline tests, no paid runs): generic bounded LangGraph loop (`agents/loop.py`; ✓ = core claim holds and no ⚠; retry on any failure; ⚠ left after retries → unverified; core failure or NO_EXPLANATION → unexplained; caps checked before each model step; plain = `max_retries: 0`). Change nodes pin retrieval to the two filings by code (`Filters.document_ids`; new optional `filters` arg on `RagPipeline.retrieve`, no relaxation) and give the change's numbers as F#/K# (calculator). FinanceBench adapter = run 65's stack with the loop (attempt 0 = run 65's queries; retries rewrite queries). `report --explain plain|agent [--split]`. Refactor: `VerifiedPipeline.queries()` extracted (behaviour unchanged, DB tests pass). 224 tests pass.
 - 2026-12-15 — Change-detection scorer (`evals/change_score.py`): gold from the checked sheet values, predictions recomputed live; P/R/F1 + Wilson CIs + false-flag rate; risk gold from the corrected alignment; runs logged with `eval_set=changes`. Metric definitions added to `evals/METRICS.md` as **proposed** (gated; to confirm with the user). Implementation note: the materiality rule is applied to both gold and detector, so it is a product setting, not tuned against the labels (the plan said "tuned on dev"; flagged to the user). Risk-sheet generator ready (≈ $0.001 embeddings; not run). 228 tests pass.
+- 2026-12-15 — REST API (`api/app.py`, `api/render.py`): watchlist, filings, report, evidence (old/new page refs with PDF-point sizes and boxes, citation boxes from chunks.bbox, claims/facts/calcs from the investigator trace), page JSON + PNG. Renders are checked against raw_hash before the first render. Tests incl. ACL: an `internal` doc, its change, page and entity are invisible to the public role. 232 tests pass.
 - 2026-12-15 — Deps added (ADR 0034); `changes` migration `702513bff1be` (ADR 0037 columns, cascade on document delete), round-trip + `alembic check` clean. 183 tests pass.
 - 2026-12-15 — Comparable-filing rule (`changes/comparable.py`): same entity + base form (+ same fiscal quarter for 10-Qs), earlier period, amendments replace originals, superseded skipped; consecutive = period ends 365 ± 21 days. DB check: 16 pairs (15 10-K + 1 10-Q) over 11 companies, as ADR 0035. Implementation choice: an unlinked /A of the same period beats its original.
 - 2026-12-15 — Reranker analysis (dev outputs only, no code or paid runs): reranking after two-stage repeats pages in the top 5 (distinct pages 5.00 → 3.80), reranking first mixes score scales, the rerankers favour prose over tables; correctness unchanged. On run 54 the gold page was in context for 69/75 yet 27 not correct (generation is the bottleneck). Parked as OPEN_QUESTIONS P1 (rerank then diversify) and P2 (Opus generator) until after stage 4. Next: stage 4 in a new session.

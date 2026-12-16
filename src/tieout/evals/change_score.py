@@ -165,7 +165,6 @@ def score_numeric(s: Any, split: str, rule: dict[str, Any] | None = None) -> dic
 # --- risk factors ---------------------------------------------------------------------
 
 
-
 @dataclass
 class RiskGold:
     added: set[Key]
