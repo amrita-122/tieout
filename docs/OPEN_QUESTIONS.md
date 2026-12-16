@@ -5,6 +5,7 @@ Format: the problem, the options, Claude's recommendation, the stage where it bl
 
 ## Open
 
+- **#34. Stage-5 job queue (blocks the queue/worker task).** Options: (A) own `jobs` table + worker (SELECT … FOR UPDATE SKIP LOCKED); (B) Procrastinate. The user asked why A was recommended; the comparison was given in the chat on 2026-12-16. Waiting on the user's choice.
 - **#33. ✓ badge when the text still shows a ⚠ (stage 4; display and metric definition).** A line is ✓ when every claim the splitter extracted verifies. A number the splitter did not extract (often in a hedging sentence like "the excerpts do not quantify how much of the $304,000,000 …") still gets a ⚠ from the sweep. So 4 of 122 ✓ lines show a ⚠ in their text. Separately, `parse_numbers` reads "COVID-19" as −19.
   - *Option A (recommended):* ✓ also requires no ⚠ in the rendered text; otherwise the line is ⚠ (in agent mode, that triggers a retry). Also fix the "COVID-19"-style parse (a hyphen after a letter is not a minus sign). This changes the ✓ definition in METRICS.md. The explanation rows would need re-running (≈ $0.55 for agent on dev + test, without faithfulness) to report rates under the new rule.
   - *Option B:* keep the definition, and add a UI note explaining the ⚠ on a ✓ line.
@@ -29,6 +30,9 @@ Not decided; parked by the user on 2026-12-15. Each needs the user's approval (a
   - *Do first (free, dev only):* check the 17 gold-in-context abstentions: strict cite-or-abstain prompt vs broken table chunks (e.g. PAYPAL_2022_10K p.61 balance-sheet chunk has "Current liabilities:" with no line items) vs the model. Fixing chunks or the prompt may be cheaper than Opus.
 
 ## Resolved
+- **Stage order** → stage 5 starts on a branch cut from stage 4; stage 4 closes when the labels arrive. Decided 2026-12-16, [ADR 0040](decisions/0040-stage-5-before-stage-4-closeout.md).
+- **EDGAR polling** → built against fixtures; ask before the first live poll. Decided 2026-12-16, [ADR 0041](decisions/0041-edgar-polling-fixtures-first.md).
+- **Stage-5 tooling** → Playwright + Chromium, self-hosted Langfuse, GitHub Actions workflow (no push). Decided 2026-12-16, [ADR 0042](decisions/0042-stage-5-tooling.md).
 - **#31 Change-detection metric definitions** → approved as drafted; the materiality rule is a fixed product setting (not tuned); risk-matching parameters are tuned on dev. Decided 2026-12-15, [ADR 0038](decisions/0038-change-detection-metrics.md).
 - **#32 Stage-4 paid runs** → one batch, user cap $7, enforced at $6.00 because the account balance is $6.60; prompt caching for the judge's shared context. Decided 2026-12-15, [ADR 0039](decisions/0039-stage-4-spend-batch.md).
 - **Stage-4 dependencies** → langgraph, fastapi, uvicorn, scipy (explicit); web: Vite + React + TS + react-router + vitest; evidence pages as pypdfium2 PNG renders with CSS highlight boxes (no react-pdf). Decided 2026-12-15, [ADR 0034](decisions/0034-stage-4-dependencies.md).

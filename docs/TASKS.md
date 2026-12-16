@@ -159,7 +159,7 @@ Status: **in progress** (branch `stage-4-change-report`; plan decisions ADRs 003
 **Done when:** planted-change precision/recall is reported per change type, the agent-vs-pipeline row is measured, and the evidence view works end to end.
 
 ## Stage 5 — Production layer  *(was stage 4)*
-Status: not started
+Status: in progress (branch `stage-5-production`, cut from stage 4; ADR 0040)
 
 - [ ] Postgres-backed job queue + worker (library choice needs approval).
 - [ ] EDGAR submissions polling: new accession numbers become ingest jobs.
