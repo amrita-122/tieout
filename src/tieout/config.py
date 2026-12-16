@@ -20,6 +20,10 @@ class Settings(BaseSettings):
     anthropic_api_key: str | None = None
     openai_api_key: str | None = None
     sec_user_agent: str | None = None
+    # ADR 0041: no live EDGAR polling until the user approves it; until then the poller
+    # reads submissions JSON from edgar_fixture_dir (CIK##########.json files).
+    edgar_live: bool = False
+    edgar_fixture_dir: str | None = None
 
     generation_model: str = "claude-haiku-5-5"
     judge_model: str = "claude-sonnet-5-5"
