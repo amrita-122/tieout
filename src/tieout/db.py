@@ -4,7 +4,8 @@ Tables follow the data model in docs/BRIEF.md (Data model section). Stage 1
 created entities, documents, pages, chunks, index_versions, eval_runs. Stage 2
 adds concept_aliases, the ADR 0015 columns (chunks.bbox, chunks.parent_id,
 pages.render_path) and chunks.meta (ADR 0018). Stage 3 adds facts (ADR 0023).
-Stage 4 adds changes (ADR 0037).
+Stage 4 adds changes (ADR 0037). Stage 5 adds jobs, tombstones, cache_entries and
+entities.poll_cursor / last_polled_at (ADR 0048).
 """
 
 from __future__ import annotations
@@ -30,7 +31,7 @@ from sqlalchemy import (
     create_engine,
     func,
 )
-from sqlalchemy.dialects.postgresql import JSONB, TSVECTOR
+from sqlalchemy.dialects.postgresql import ARRAY, JSONB, TSVECTOR
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, sessionmaker
 
@@ -51,6 +52,9 @@ class EntityRow(Base):
     cik: Mapped[str | None] = mapped_column(String)
     ticker: Mapped[str | None] = mapped_column(String)
     on_watchlist: Mapped[bool] = mapped_column(Boolean, default=False)
+    # ADR 0048: EDGAR poller cursor (filings filed after this date are new) and last poll.
+    poll_cursor: Mapped[date | None] = mapped_column(Date)
+    last_polled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
 class DocumentRow(Base):
@@ -216,6 +220,65 @@ class EvalRunRow(Base):
     split: Mapped[str] = mapped_column(String)
     metrics: Mapped[dict[str, Any]] = mapped_column(JSONB)
     cost_usd: Mapped[float] = mapped_column(Numeric(12, 6))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class JobRow(Base):
+    """Background job (ADR 0043/0048). status: queued | running | done | dead.
+
+    A running job whose lease_until has passed is reclaimable (stalled worker)."""
+
+    __tablename__ = "jobs"
+    __table_args__ = (Index("ix_jobs_status_run_after", "status", "run_after"),)
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    kind: Mapped[str] = mapped_column(String)
+    payload: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict)
+    dedupe_key: Mapped[str | None] = mapped_column(String, unique=True)
+    status: Mapped[str] = mapped_column(String, default="queued")
+    attempts: Mapped[int] = mapped_column(Integer, default=0)
+    max_attempts: Mapped[int] = mapped_column(Integer, default=5)
+    run_after: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    locked_by: Mapped[str | None] = mapped_column(String)
+    lease_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    last_error: Mapped[str | None] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
+    )
+
+
+class TombstoneRow(Base):
+    """Audit record of a deleted document (BRIEF › Freshness; ADR 0048). No FKs: the
+    document is gone."""
+
+    __tablename__ = "tombstones"
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    document_id: Mapped[int] = mapped_column(BigInteger)
+    raw_hash: Mapped[str] = mapped_column(String(64))
+    title: Mapped[str] = mapped_column(String)
+    entity_id: Mapped[int | None] = mapped_column(BigInteger)
+    reason: Mapped[str] = mapped_column(Text)
+    counts: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict)
+    deleted_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class CacheEntryRow(Base):
+    """Exact normalized-query cache (ADR 0031/0048). key_hash covers query, entity,
+    period, acl_scope and index_version; source_doc_ids drive invalidation."""
+
+    __tablename__ = "cache_entries"
+    __table_args__ = (
+        Index("ix_cache_entries_source_doc_ids", "source_doc_ids", postgresql_using="gin"),
+    )
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    key_hash: Mapped[str] = mapped_column(String(64), unique=True)
+    query_norm: Mapped[str] = mapped_column(Text)
+    entity: Mapped[str | None] = mapped_column(String)
+    period: Mapped[str | None] = mapped_column(String)
+    acl_scope: Mapped[str] = mapped_column(String)
+    index_version: Mapped[str] = mapped_column(String)
+    answer: Mapped[dict[str, Any]] = mapped_column(JSONB)
+    source_doc_ids: Mapped[list[int]] = mapped_column(ARRAY(BigInteger), default=list)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
