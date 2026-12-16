@@ -70,3 +70,27 @@ Commits were re-hashed on 2026-12-11 (trailer removal); run SHAs are pre-rewrite
 - **Rerankers hurt here:** both cross-encoders lower page R@5 whether they run before or after two-stage, and v2-m3 adds about 50 s p95 on CPU. They are kept as rows (ADR 0019 asks for both) but out of the stack.
 
 Brackets are bootstrap 95% CIs. For reference, the 2026 study's best page recall@5 baseline is 0.46. Its setup differs from ours, so the numbers aren't directly comparable.
+
+## Change explanations: plain pipeline vs bounded agent (ADR 0036)
+
+These are the change lines of the locked change-set split (ADR 0035): numeric, restatement and risk lines, explained by the investigator. **Plain** is one pass (plan → retrieve → draft → verify). **Agent** adds up to 2 retries with rewritten queries and verifier feedback; its caps are $0.05 and 90 s per line. Both modes use the final stage-3 stack and Haiku 5.5.
+
+- ✓ = every claim verified; ⚠ = verified core but some claims unverified; unexplained = no explanation passed the verifier (shown as "—").
+- Faithfulness is the Sonnet 5.5 claim judge on a seeded sample of 25 explanations per row.
+- $/report is investigator spend only; the judge is excluded. The 95% CIs are bootstrap intervals.
+
+### Test (n = 144 lines, 8 reports)
+
+| Mode | ✓ verified | ⚠ unverified | Unexplained | Faithfulness (n=25) | Mean attempts | $/report | p95 latency / line | Run |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Plain (one pass) | 0.229 [0.16, 0.30] | 0.167 | 0.604 | 0.904 [0.86, 0.94] | 1.00 | $0.021 | 12.7 s | 71 @ e6b0098 |
+| **Bounded agent** (≤ 2 retries) — **default for reports** | **0.451 [0.37, 0.53]** | 0.021 | 0.528 | 0.896 [0.86, 0.93] | 2.33 | $0.043 | 27.3 s | 72 @ e6b0098 |
+
+### Dev (n = 141 lines, 8 reports)
+
+| Mode | ✓ verified | ⚠ unverified | Unexplained | Faithfulness (n=25) | Mean attempts | $/report | p95 latency / line | Run |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Plain (one pass) | 0.305 [0.23, 0.38] | 0.163 | 0.532 | 0.916 [0.86, 0.96] | 1.00 | $0.021 | 11.8 s | 69 @ e6b0098 |
+| Bounded agent (≤ 2 retries) | 0.404 [0.33, 0.49] | 0.078 | 0.518 | 0.918 [0.88, 0.95] | 2.44 | $0.044 | 29.7 s | 70 @ e6b0098 |
+
+How to read this: the agent mostly turns ⚠ lines into ✓ lines. It barely reduces "unexplained", because about half the moves have no stated cause in the retrieved text; on those lines the system declines rather than guesses. On FinanceBench questions, the same loop gives no gain over the plain stack (test row "+ bounded agent loop" above). So the loop pays for itself on change explanations, but not on general QA.
