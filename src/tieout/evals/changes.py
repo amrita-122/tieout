@@ -205,19 +205,112 @@ def write_numeric_sheet(s: Session) -> int:
     return len(rows)
 
 
+# --- risk-factor labelling sheet (ADRs 0032, 0035) -----------------------------------
+
+RISK_SHEET = CHANGES_DIR / "risk_sheet.csv"
+RISK_COLUMNS = [
+    "split",
+    "pair",
+    "line",
+    "proposed",  # matched | added | removed (Claude's alignment, from the matcher)
+    "old_idx",
+    "old_title",
+    "old_pdf_page",
+    "new_idx",
+    "new_title",
+    "new_pdf_page",
+    "score",
+    "text_sim",
+    # to fill in: gold_partner = ok | none | old:<idx> | new:<idx>;
+    # gold_change (pairs only) = unchanged | minor | material
+    "gold_partner",
+    "gold_change",
+    "note",
+]
+
+
+def risk_pair_items(s: Session, pid: str) -> tuple[list[Any], list[Any]]:
+    """(old items, new items) of a risk pair, split exactly as the detector splits them."""
+    from sqlalchemy import select
+
+    from tieout.changes.risk import split_items
+    from tieout.ingest.pipeline import load_units
+
+    new_t, old_t = pid.split("__vs__")
+    out = []
+    for title in (old_t, new_t):
+        d = s.scalar(select(DocumentRow).where(DocumentRow.title == title))
+        assert d is not None, title
+        out.append(split_items(load_units(d.raw_hash)))
+    return out[0], out[1]
+
+
+def risk_sheet_rows(s: Session, embedder: Any, meter: Any) -> list[dict[str, str]]:
+    from tieout.changes.risk import embed_items, match_items
+
+    split = load_split()
+    rows: list[dict[str, str]] = []
+    for name in ("dev", "test"):
+        for pid in split[name]["risk_pairs"]:
+            old, new = risk_pair_items(s, pid)
+            vectors = embed_items(old + new, embedder, meter)
+            for i, m in enumerate(match_items(old, new, vectors)):
+                rows.append(
+                    {
+                        "split": name,
+                        "pair": pid,
+                        "line": str(i),
+                        "proposed": m.kind,
+                        "old_idx": str(m.old.idx) if m.old else "",
+                        "old_title": m.old.title if m.old else "",
+                        "old_pdf_page": str(m.old.page_no + 1) if m.old else "",
+                        "new_idx": str(m.new.idx) if m.new else "",
+                        "new_title": m.new.title if m.new else "",
+                        "new_pdf_page": str(m.new.page_no + 1) if m.new else "",
+                        "score": f"{m.score:.3f}" if m.score is not None else "",
+                        "text_sim": f"{m.text_sim:.3f}" if m.text_sim is not None else "",
+                        "gold_partner": "",
+                        "gold_change": "",
+                        "note": "",
+                    }
+                )
+    return rows
+
+
+def write_risk_sheet(s: Session, embedder: Any, meter: Any) -> int:
+    """Write the sheet once; refuses to overwrite (it holds the user's labels)."""
+    import csv
+
+    if RISK_SHEET.exists():
+        raise SystemExit(f"{RISK_SHEET} exists; it holds hand labels, not overwriting.")
+    rows = risk_sheet_rows(s, embedder, meter)
+    with RISK_SHEET.open("w", newline="") as fh:
+        w = csv.DictWriter(fh, fieldnames=RISK_COLUMNS)
+        w.writeheader()
+        w.writerows(rows)
+    return len(rows)
+
+
 def main() -> None:
     import argparse
 
     from tieout.db import session_factory
 
     ap = argparse.ArgumentParser(description="change-detection eval set (ADR 0035)")
-    ap.add_argument("cmd", choices=["split", "numeric-sheet"])
+    ap.add_argument("cmd", choices=["split", "numeric-sheet", "risk-sheet"])
     a = ap.parse_args()
     with session_factory()() as sess:
         if a.cmd == "split":
             print(write_split(sess))
-        else:
+        elif a.cmd == "numeric-sheet":
             print(f"{write_numeric_sheet(sess)} rows -> {NUMERIC_SHEET}")
+        else:  # paid: embeds the risk items of the 4 risk pairs (≈ $0.001, cached)
+            from tieout.index.embeddings import Embedder
+            from tieout.llm.base import CostMeter
+
+            meter = CostMeter()
+            n = write_risk_sheet(sess, Embedder(), meter)
+            print(f"{n} lines -> {RISK_SHEET}; cost ${meter.total_usd():.4f}")
 
 
 if __name__ == "__main__":
