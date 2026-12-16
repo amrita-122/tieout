@@ -1,0 +1,71 @@
+:root {
+  --ink: #1d2433;
+  --muted: #667085;
+  --line: #e4e7ec;
+  --bg: #f8f9fb;
+  --card: #ffffff;
+  --accent: #2b59c3;
+  --ok: #1a7f4b;
+  --warn: #b54708;
+  --none: #667085;
+  --up: #1a7f4b;
+  --down: #b42318;
+  font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+  color: var(--ink);
+  background: var(--bg);
+  line-height: 1.5;
+}
+body { margin: 0; }
+main { max-width: 1200px; margin: 0 auto; padding: 24px; }
+.top { display: flex; gap: 16px; align-items: baseline; padding: 14px 24px; background: var(--card); border-bottom: 1px solid var(--line); }
+.brand { font-weight: 700; font-size: 1.2rem; color: var(--ink); text-decoration: none; }
+a { color: var(--accent); }
+h1 { margin: 4px 0 8px; font-size: 1.6rem; }
+h2 { font-size: 1.05rem; margin: 24px 0 8px; }
+.muted { color: var(--muted); }
+.error { color: var(--down); }
+.crumbs { color: var(--muted); font-size: 0.9rem; margin: 0; }
+.grid { width: 100%; border-collapse: collapse; background: var(--card); border: 1px solid var(--line); border-radius: 8px; }
+.grid th, .grid td { padding: 8px 12px; border-bottom: 1px solid var(--line); text-align: left; }
+.grid th { font-size: 0.85rem; color: var(--muted); font-weight: 600; }
+.num { text-align: right !important; font-variant-numeric: tabular-nums; }
+.mono { font-family: ui-monospace, Menlo, monospace; font-size: 0.85rem; }
+.later { margin-top: 16px; }
+.group { margin-top: 8px; }
+.lines { list-style: none; padding: 0; margin: 0; background: var(--card); border: 1px solid var(--line); border-radius: 8px; }
+.line { display: flex; align-items: center; gap: 12px; padding: 8px 12px; border-bottom: 1px solid var(--line); }
+.line:last-child { border-bottom: none; }
+.line-main { display: flex; gap: 16px; flex: 1; align-items: baseline; text-decoration: none; color: var(--ink); }
+.line-main:hover .concept { text-decoration: underline; }
+.concept { font-weight: 600; min-width: 240px; }
+.values { font-variant-numeric: tabular-nums; }
+.pct { font-variant-numeric: tabular-nums; font-weight: 600; }
+.pct.up { color: var(--up); }
+.pct.down { color: var(--down); }
+.badge { display: inline-flex; justify-content: center; align-items: center; min-width: 1.6em; height: 1.6em; border-radius: 4px; font-weight: 700; border: 1px solid var(--line); background: var(--bg); }
+.badge-verified { color: var(--ok); border-color: #abefc6; background: #ecfdf3; }
+.badge-unverified { color: var(--warn); border-color: #fedf89; background: #fffaeb; }
+.badge-unexplained, .badge-pending { color: var(--none); }
+.headline { font-size: 1.15rem; margin: 0 0 16px; }
+.explain { background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 4px 16px 12px; }
+.cite { font: inherit; font-size: 0.8em; padding: 0 4px; margin: 0 1px; border: 1px solid #b2ccff; background: #eff4ff; color: var(--accent); border-radius: 4px; cursor: pointer; }
+.cite-active { background: var(--accent); color: white; }
+.warn { color: var(--warn); }
+.claims { list-style: none; padding: 0; margin: 8px 0 0; font-size: 0.9rem; }
+.claim { display: flex; gap: 12px; padding: 4px 0; border-top: 1px dashed var(--line); }
+.claim-status { min-width: 220px; color: var(--muted); }
+.claim-verified .claim-status, .claim-corrected .claim-status { color: var(--ok); }
+.claim-unverified .claim-status, .claim-unsupported .claim-status { color: var(--warn); }
+.claim-reasoning .claim-status { font-style: italic; }
+.pages { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-top: 16px; }
+.page { margin: 0; background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 8px; }
+.page figcaption { font-size: 0.85rem; color: var(--muted); margin-bottom: 6px; }
+.page-empty p { color: var(--muted); }
+.page-canvas { position: relative; }
+.page-canvas img { width: 100%; display: block; }
+.hl { position: absolute; background: rgba(250, 204, 21, 0.28); outline: 2px solid rgba(202, 138, 4, 0.9); border-radius: 2px; pointer-events: none; }
+.hl-cite { background: rgba(43, 89, 195, 0.15); outline-color: rgba(43, 89, 195, 0.8); }
+.cited { margin-top: 16px; max-width: 600px; }
+.link { background: none; border: none; color: var(--accent); cursor: pointer; font: inherit; font-size: 0.85rem; }
+.facts { margin-top: 8px; }
+@media (max-width: 900px) { .pages { grid-template-columns: 1fr; } .concept { min-width: 0; } }
