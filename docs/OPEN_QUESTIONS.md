@@ -5,7 +5,9 @@ Format: the problem, the options, Claude's recommendation, the stage where it bl
 
 ## Open
 
-None right now.
+- **#33. ✓ badge when the text still shows a ⚠ (stage 4; display and metric definition).** A line is ✓ when every claim the splitter extracted verifies. A number the splitter did not extract (often in a hedging sentence like "the excerpts do not quantify how much of the $304,000,000 …") still gets a ⚠ from the sweep. So 4 of 122 ✓ lines show a ⚠ in their text. Separately, `parse_numbers` reads "COVID-19" as −19.
+  - *Option A (recommended):* ✓ also requires no ⚠ in the rendered text; otherwise the line is ⚠ (in agent mode, that triggers a retry). Also fix the "COVID-19"-style parse (a hyphen after a letter is not a minus sign). This changes the ✓ definition in METRICS.md. The explanation rows would need re-running (≈ $0.55 for agent on dev + test, without faithfulness) to report rates under the new rule.
+  - *Option B:* keep the definition, and add a UI note explaining the ⚠ on a ✓ line.
 
 ## Parked (revisit after stage 4)
 Not decided; parked by the user on 2026-12-15. Each needs the user's approval (and an ADR) before any code or paid run. If either changes the final retrieval or generation stack, re-run the verifier test row (as run 65) and stage 4's agent-vs-pipeline row.

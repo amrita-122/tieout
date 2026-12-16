@@ -142,7 +142,7 @@ Status: **in progress** (branch `stage-4-change-report`; plan decisions ADRs 003
 - [x] Investigator LangGraph graph (`agents/loop.py` generic loop, `agents/investigator.py` change nodes, `pipelines/agent.py` FinanceBench adapter, `configs/agent_investigator.yaml`):
   - [x] plan → retrieve → draft → verify → decide
   - [x] caps: 2 retries, $ budget per run (private tee meter), timeout
-- [ ] Measure the agent vs the plain pipeline (ADR 0036): FinanceBench row vs run 65, and plain vs agent explanations on the change set.
+- [x] Measure the agent vs the plain pipeline (ADR 0036): FinanceBench row vs run 65, and plain vs agent explanations on the change set (runs 67–72; ABLATION.md).
 - [x] REST endpoints (`api/app.py`; ACL = SQL pre-filter on documents.acl_scope, role fixed to public until stage 5):
   - [x] /entities
   - [x] /entities/{id}/documents
@@ -152,7 +152,7 @@ Status: **in progress** (branch `stage-4-change-report`; plan decisions ADRs 003
 - [x] Frontend setup:
   - [x] React + TS in `web/` (Vite, react-router, vitest; ADR 0034)
   - [x] page viewer: pypdfium2 PNG renders + CSS highlight boxes (ADR 0034)
-- [ ] UI: watchlist page, change report page with badges, and the evidence view (side-by-side pages, highlights, explanation, citations). Built; end-to-end check with real explanations pending the paid explanation run.
+- [ ] UI: watchlist page, change report page with badges, and the evidence view (side-by-side pages, highlights, explanation, citations). Built; end-to-end checked through the API with real explanations (Corning gross profit: explanation, claims, citations → cited page PNG). A click-through in a browser is still to do.
 - [x] UI output sanitization: no remote images, and links only to allowlisted domains (`web/src/sanitize.ts`: model text as plain text + citation tokens; markdown images dropped; `safeLink` https sec.gov or same-origin; CSP img-src 'self'; 8 vitest tests).
 - [x] Weekly digest: generate as a file first (`changes/digest.py` → `data/derived/digests/`; ACL-scoped, model text sanitized). Sending by email/Slack needs approval (not built).
 
@@ -274,7 +274,8 @@ Status: not started
   - FinanceBench agent: smoke run 66 ($0.17); dev run 67 ($0.52; correct 0.640); test run 68 ($1.82). Test result: correct 0.707 [0.60, 0.80] against 0.733 for run 65, page R@5 0.722 against 0.756, faithfulness 0.847 against 0.877, 2× $/q, p95 46 s. **No gain**, so the loop is not in the QA stack.
   - Risk sheet ($0.002): 152 proposed lines. Risk lines in all 15 10-K reports ($0.045): 285 change lines in total.
   - Bug found in the explanation smoke test: an empty draft "passed" the verifier because it had zero claims, and the draft was capped at 600 tokens. Fixed: an empty draft now counts as no answer, the draft uses the configured max_tokens, and the stop reasons are traced. Runs 67 and 68 had no empty answers.
-  - Explanations, test: plain run 71 (✓ 0.229, unexplained 0.604, faithfulness 0.904, $0.021/report) vs agent run 72 (✓ 0.451 [0.37, 0.53], unexplained 0.528, faithfulness 0.896, $0.043/report, p95 27 s). Dev: runs 69 and 70. The DB now holds the agent explanations. 242 tests pass.
+  - Explanations, test: plain run 71 (✓ 0.229, unexplained 0.604, faithfulness 0.904, $0.021/report) vs agent run 72 (✓ 0.451 [0.37, 0.53], unexplained 0.528, faithfulness 0.896, $0.043/report, p95 27 s). Dev: runs 69 and 70. The DB now holds the agent explanations. 241 tests pass.
+- 2026-12-15 — Verifier bug found in the end-to-end check, present since stage 3. `parse_numbers` spans include the leading space, so a verified claim that *starts* with a number didn't cover it, and the sweep added a spurious ⚠. This is over-warning only, never a missing ⚠. Fixed in `sweep_numbers`, with a test. Undid exactly those ⚠ in 6 stored explanations; statuses are unchanged. Earlier runs (incl. 65 and 68) may have extra ⚠ in some answers; they were not re-run. Four ✓ lines still show a ⚠ on a number that no claim covers (one is "COVID-19" parsed as −19): OPEN_QUESTIONS #33. 242 tests pass.
 - 2026-12-15 — Deps added (ADR 0034); `changes` migration `702513bff1be` (ADR 0037 columns, cascade on document delete), round-trip + `alembic check` clean. 183 tests pass.
 - 2026-12-15 — Comparable-filing rule (`changes/comparable.py`): same entity + base form (+ same fiscal quarter for 10-Qs), earlier period, amendments replace originals, superseded skipped; consecutive = period ends 365 ± 21 days. DB check: 16 pairs (15 10-K + 1 10-Q) over 11 companies, as ADR 0035. Implementation choice: an unlinked /A of the same period beats its original.
 - 2026-12-15 — Reranker analysis (dev outputs only, no code or paid runs): reranking after two-stage repeats pages in the top 5 (distinct pages 5.00 → 3.80), reranking first mixes score scales, the rerankers favour prose over tables; correctness unchanged. On run 54 the gold page was in context for 69/75 yet 27 not correct (generation is the bottleneck). Parked as OPEN_QUESTIONS P1 (rerank then diversify) and P2 (Opus generator) until after stage 4. Next: stage 4 in a new session.
