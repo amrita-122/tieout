@@ -7,7 +7,8 @@ label matches the concept's words rank first; then tables in Item 8 (the financi
 statements); then earlier pages. Deterministic, no LLM.
 
 The box is the table's box: Docling gives no per-cell boxes. No hit → None, and the
-evidence view shows no highlight for that side.
+evidence view shows no highlight for that side. If no table has the value, prose
+numbers are tried (`_locate_in_text`), e.g. a rounded "$0.9 billion" in a note.
 """
 
 from __future__ import annotations
@@ -22,7 +23,7 @@ LABEL_WORDS: dict[str, tuple[str, ...]] = {
     "NetIncome": ("net income", "net earnings", "net (loss) income", "net income (loss)"),
     "OperatingIncome": ("operating income", "income from operations", "operating profit"),
     "TotalAssets": ("total assets",),
-    "OperatingCashFlow": ("operating activities",),
+    "OperatingCashFlow": ("operating activities", "provided by operations", "from operations"),
     "EPSDiluted": ("diluted",),
     "EPSBasic": ("basic",),
     "StockholdersEquity": ("total equity", "shareholders", "stockholders", "shareowners"),
@@ -33,6 +34,22 @@ LABEL_WORDS: dict[str, tuple[str, ...]] = {
     "LongTermDebt": ("long-term debt",),
     "Inventory": ("inventor",),
     "Goodwill": ("goodwill",),
+    "NetIncomeIncludingNCI": ("net income", "net earnings"),
+    "PretaxIncome": ("before income taxes", "pretax", "pre-tax", "before taxes"),
+    "IncomeTaxExpense": ("income tax", "provision for taxes"),
+    "InterestExpense": ("interest expense", "interest"),
+    "DepreciationAndAmortization": ("depreciation",),
+    "ResearchAndDevelopment": ("research",),
+    "SellingGeneralAndAdministrative": ("selling", "general and administrative"),
+    "CapitalExpenditure": ("capital expenditure", "property", "plant and equipment"),
+    "DividendsPaid": ("dividend",),
+    "CurrentAssets": ("total current assets",),
+    "CurrentLiabilities": ("total current liabilities",),
+    "AccountsReceivable": ("receivable",),
+    "AccountsPayable": ("payable",),
+    "PropertyPlantEquipmentNet": ("property",),
+    "LongTermDebtNoncurrent": ("long-term debt", "long term debt"),
+    "SharesOutstanding": ("shares",),
 }
 _CELL = re.compile(r"^\(?-?\$?\s*\(?(\d{1,3}(?:,\d{3})+|\d+)(\.\d+)?\)?$")
 _SCALES = (Decimal(10) ** 6, Decimal(10) ** 3, Decimal(1), Decimal(10) ** 9)
@@ -115,6 +132,8 @@ def locate(
                     if abs(shown * scale - target) > tol:
                         continue
                     lm = any(w in label for w in words)
+                    if words and not lm:
+                        continue  # an equal number on another line is not evidence
                     key = (int(lm), int(_in_item8(u.get("section_path"))), -int(u["page_no"]))
                     loc = Located(
                         page_no=int(u["page_no"]),
@@ -127,4 +146,44 @@ def locate(
                     )
                     if best is None or key > best[0]:
                         best = (key, loc)
+    if best is not None:
+        return best[1]
+    return _locate_in_text(units, target, words, unit)
+
+
+def _locate_in_text(
+    units: list[dict[str, Any]], target: Decimal, words: tuple[str, ...], unit: str
+) -> Located | None:
+    """Fallback: a number in prose ("$0.9 billion") equal to the value within its rounding.
+
+    Only numbers written with a currency sign or scale word count for USD, so a bare
+    count or year can never stand in for an amount.
+    """
+    from tieout.verify.numeric import parse_numbers
+
+    best: tuple[tuple[int, int], Located] | None = None
+    for u in units:
+        if u.get("kind") not in ("text", "list_item"):
+            continue
+        text = u.get("text") or ""
+        for w in parse_numbers(text):
+            if w.percent or (unit == "USD" and not (w.currency or w.scale != 1)):
+                continue
+            if abs(abs(w.value) - target) > w.tolerance:
+                continue
+            lm = any(x in text.lower() for x in words)
+            if words and not lm:
+                continue
+            key = (int(lm), -int(u["page_no"]))
+            loc = Located(
+                page_no=int(u["page_no"]),
+                boxes=[b for b in u.get("boxes", []) if b.get("page_no") == u["page_no"]],
+                row_label=text[max(0, w.start - 80) : w.end + 20].strip(),
+                cell=w.text,
+                scale=w.scale,
+                label_match=lm,
+                uid=u.get("uid"),
+            )
+            if best is None or key > best[0]:
+                best = (key, loc)
     return best[1] if best else None

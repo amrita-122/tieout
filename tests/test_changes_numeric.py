@@ -90,3 +90,36 @@ def test_locate_eps_uses_unit_scale_and_misses_cleanly() -> None:
     loc = locate([TABLE], D("1.54"), "EPSDiluted", "USD/shares")
     assert loc is not None and loc.row_label == "Diluted" and loc.boxes
     assert locate([TABLE], D("999000000"), "Revenue") is None
+
+
+def test_locate_falls_back_to_prose_with_currency_or_scale() -> None:
+    prose = {
+        "kind": "text",
+        "page_no": 70,
+        "uid": 3,
+        "boxes": [{"page_no": 70}],
+        "text": "Research and development costs were $0.9 billion in 2022 and 900 stores opened.",
+    }
+    loc = locate([TABLE, prose], D("900000000"), "ResearchAndDevelopment")
+    assert loc is not None and loc.page_no == 70 and loc.cell.startswith("$0.9")
+    # a bare "900" (no $ or scale word) never counts as $900 or $900M
+    assert locate([dict(prose, text="900 stores opened.")], D("900000000"), "Revenue") is None
+
+
+def test_equal_number_on_unrelated_line_is_not_evidence() -> None:
+    other = dict(TABLE, text="| | 2022 |\n| --- | --- |\n| Other foreign currencies | 14,189 |")
+    assert locate([other], D("14189000000"), "Revenue") is None
+    note = {
+        "kind": "text",
+        "page_no": 3,
+        "boxes": [],
+        "text": "A loss in fair value of $0.8 billion.",
+    }
+    assert locate([note], D("800000000"), "ResearchAndDevelopment") is None
+
+
+def test_every_alias_concept_has_label_words() -> None:
+    from tieout.changes.locate import LABEL_WORDS
+    from tieout.facts.aliases import CONCEPTS
+
+    assert set(CONCEPTS) <= set(LABEL_WORDS)
