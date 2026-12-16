@@ -22,7 +22,7 @@ Commits were re-hashed on 2026-12-11 (trailer removal); run SHAs are pre-rewrite
 | + facts route + calculator (on row-2 retrieval; abstained 0.120) | 0.907 | 0.407 [0.31, 0.51] | 0.244 | 0.283 | 0.676 (n=37) [0.51, 0.81] | 0.707 [0.60, 0.80] | $0.00098 (all) | 11.4 s | 20 @ 7db4f12 |
 | + claim verifier, ⚠ policy B (on row-2 retrieval; faithfulness 0.897 → 0.905; abstained 0.173) | 0.907 | 0.440 [0.33, 0.55] | 0.271 | 0.312 | 0.676 → 0.676 (n=37) [0.51, 0.81] | 0.707 [0.60, 0.80] | $0.00181 (all) | 22.8 s | 21 @ 95dc0bb |
 | **+ claim verifier on the final stage-2 stack** (router + facts + calculator + verifier, ⚠ policy B; ADR 0022 re-run; faithfulness 0.869 → 0.877; abstained 0.107) | 0.973 | 0.756 [0.67, 0.84] | 0.520 | 0.563 | 0.676 → 0.649 (n=37) [0.49, 0.81] | 0.733 [0.63, 0.83] | $0.00201 (all) | 22.8 s | 65 @ 7ffec1d |
-| + bounded agent loop | | | | | | | | | |
+| + bounded agent loop (plan → retrieve → draft → verify → retry ≤2, $0.05 / 90 s caps; ADR 0036) — **not in stack** (no gain over row 65; 2× cost and p95; faithfulness 0.833 → 0.847; abstained 0.147) | 0.973 | 0.722 [0.63, 0.81] | 0.529 | 0.558 | 0.676 → 0.703 (n=37) [0.54, 0.84] | 0.707 [0.60, 0.80] | $0.00340 (all) | 46.1 s | 68 @ cc46b15 |
 
 ## Dev (n = 75)
 
@@ -50,6 +50,7 @@ Commits were re-hashed on 2026-12-11 (trailer removal); run SHAs are pre-rewrite
 | + rerank bge-reranker-base, top 30, after two-stage — not kept | 0.973 | 0.640 [0.54, 0.74] | 0.430 | 0.470 | 0.308 (n=26) | 0.573 [0.47, 0.68] | 0.320 | $0.00059 (all) | 14.7 s | 50 @ 50000d6 |
 | + rerank bge-reranker-v2-m3, top 30, after two-stage — not kept | 0.987 | 0.720 [0.62, 0.81] | 0.464 | 0.523 | 0.385 (n=26) | 0.560 [0.45, 0.67] | 0.267 | $0.00061 (all) | 58.9 s | 51 @ 50000d6 |
 | + context assembly, on two-stage (dedupe, 8 chunks, 6k budget, edges order, citation ids) — **kept** | 1.000 | 0.773 [0.69, 0.85] | 0.635 | 0.649 | 0.654 (n=26) | 0.600 [0.49, 0.71] | 0.253 | $0.00069 (all) | 7.1 s | 54 @ a29b200 |
+| Bounded agent loop on the final stage-3 stack (no faithfulness judge; no full-dev run of the plain stage-3 stack exists to compare, so the comparison is on test vs run 65) | 0.987 | 0.793 [0.71, 0.87] | 0.628 | 0.652 | 0.885 (n=26) | 0.640 [0.53, 0.75] | 0.227 | $0.00348 (all) | 89.7 s | 67 @ cc46b15 |
 
 ### Stage-2 test notes (2026-12-12)
 
