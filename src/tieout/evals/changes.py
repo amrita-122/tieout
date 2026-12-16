@@ -13,6 +13,7 @@ import hashlib
 import json
 import random
 from pathlib import Path
+from typing import Any
 
 from sqlalchemy.orm import Session
 
@@ -92,8 +93,132 @@ def write_split(s: Session) -> str:
     return file_sha256()
 
 
-if __name__ == "__main__":
+# --- numeric labelling sheet (ADR 0010) ------------------------------------------
+
+SHEET_CONCEPTS = (
+    "Revenue",
+    "NetIncome",
+    "OperatingIncome",
+    "TotalAssets",
+    "OperatingCashFlow",
+    "EPSDiluted",
+    "StockholdersEquity",
+)
+NUMERIC_SHEET = CHANGES_DIR / "numeric_sheet.csv"
+NUMERIC_COLUMNS = [
+    "split",
+    "pair",
+    "concept",
+    "unit",
+    "scale",
+    "new_period_end",
+    "old_period_end",
+    # XBRL values shown at `scale`, with the 1-based PDF page where the locator found each
+    "xbrl_new_current",
+    "new_current_pdf_page",
+    "xbrl_new_prior",
+    "new_prior_pdf_page",
+    "xbrl_old_current",
+    "old_current_pdf_page",
+    # to fill in: "ok", a corrected value at `scale`, or "na" (not in the filing)
+    "check_new_current",
+    "check_new_prior",
+    "check_old_current",
+    "note",
+]
+
+
+def _shown(v: Any, scale: Any) -> str:
+    from decimal import Decimal
+
+    if v is None:
+        return ""
+    q = Decimal(v) / Decimal(scale)
+    s = format(q.normalize(), "f")
+    return s
+
+
+def numeric_sheet_rows(s: Session) -> list[dict[str, str]]:
+    from decimal import Decimal
+
+    from tieout.changes.comparable import load_filings, pairs
+    from tieout.changes.locate import locate
+    from tieout.changes.numeric import concept_values
+    from tieout.ingest.pipeline import load_units
+
+    split = load_split()
+    which = {p: name for name in ("dev", "test") for p in split[name]["pairs"]}
+    rows = []
+    for n, o in pairs(load_filings(s)):
+        nd, od = s.get(DocumentRow, n.id), s.get(DocumentRow, o.id)
+        assert nd is not None and od is not None
+        pid = pair_id(nd.title, od.title)
+        un, uo = load_units(nd.raw_hash), load_units(od.raw_hash)
+        for c in SHEET_CONCEPTS:
+            cv = concept_values(s, n, o, c, nd.accession_no, od.accession_no)
+            scale = Decimal(1) if cv.unit == "USD/shares" else Decimal(10) ** 6
+
+            def page(
+                units: list[dict[str, Any]], r: Any, concept: str = c, unit: str = cv.unit
+            ) -> str:
+                if r.status != "found":
+                    return ""
+                loc = locate(units, r.value, concept, unit)
+                return str(loc.page_no + 1) if loc else ""
+
+            rows.append(
+                {
+                    "split": which[pid],
+                    "pair": pid,
+                    "concept": c,
+                    "unit": cv.unit,
+                    "scale": "1" if scale == 1 else "1000000",
+                    "new_period_end": str(n.period_end),
+                    "old_period_end": str(o.period_end),
+                    "xbrl_new_current": _shown(cv.new_current.value, scale),
+                    "new_current_pdf_page": page(un, cv.new_current),
+                    "xbrl_new_prior": _shown(cv.new_prior.value, scale),
+                    "new_prior_pdf_page": page(un, cv.new_prior),
+                    "xbrl_old_current": _shown(cv.old_current.value, scale),
+                    "old_current_pdf_page": page(uo, cv.old_current),
+                    "check_new_current": "",
+                    "check_new_prior": "",
+                    "check_old_current": "",
+                    "note": "",
+                }
+            )
+    rows.sort(key=lambda r: (r["split"], r["pair"], SHEET_CONCEPTS.index(r["concept"])))
+    return rows
+
+
+def write_numeric_sheet(s: Session) -> int:
+    """Write the sheet once; refuses to overwrite (it holds the user's labels)."""
+    import csv
+
+    if NUMERIC_SHEET.exists():
+        raise SystemExit(f"{NUMERIC_SHEET} exists; it holds hand labels, not overwriting.")
+    rows = numeric_sheet_rows(s)
+    with NUMERIC_SHEET.open("w", newline="") as fh:
+        w = csv.DictWriter(fh, fieldnames=NUMERIC_COLUMNS)
+        w.writeheader()
+        w.writerows(rows)
+    return len(rows)
+
+
+def main() -> None:
+    import argparse
+
     from tieout.db import session_factory
 
+    ap = argparse.ArgumentParser(description="change-detection eval set (ADR 0035)")
+    ap.add_argument("cmd", choices=["split", "numeric-sheet"])
+    a = ap.parse_args()
     with session_factory()() as sess:
-        print(write_split(sess))
+        if a.cmd == "split":
+            print(write_split(sess))
+        else:
+            print(f"{write_numeric_sheet(sess)} rows -> {NUMERIC_SHEET}")
+
+
+if __name__ == "__main__":
+    main()

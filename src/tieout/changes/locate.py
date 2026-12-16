@@ -1,0 +1,130 @@
+"""Find where a reported value is printed in a filing (evidence highlights).
+
+Scans the document's table units (data/derived/units/<raw_hash>.jsonl; each has text
+as a markdown table, page_no, Docling boxes and meta.scale) for a cell equal to the
+value at the table's stated scale, within ±0.5 of the cell's last digit. Rows whose
+label matches the concept's words rank first; then tables in Item 8 (the financial
+statements); then earlier pages. Deterministic, no LLM.
+
+The box is the table's box: Docling gives no per-cell boxes. No hit → None, and the
+evidence view shows no highlight for that side.
+"""
+
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass
+from decimal import Decimal, InvalidOperation
+from typing import Any
+
+LABEL_WORDS: dict[str, tuple[str, ...]] = {
+    "Revenue": ("revenue", "net sales", "sales", "total net revenue"),
+    "NetIncome": ("net income", "net earnings", "net (loss) income", "net income (loss)"),
+    "OperatingIncome": ("operating income", "income from operations", "operating profit"),
+    "TotalAssets": ("total assets",),
+    "OperatingCashFlow": ("operating activities",),
+    "EPSDiluted": ("diluted",),
+    "EPSBasic": ("basic",),
+    "StockholdersEquity": ("total equity", "shareholders", "stockholders", "shareowners"),
+    "CashAndEquivalents": ("cash and cash equivalents", "cash and equivalents"),
+    "GrossProfit": ("gross profit", "gross margin"),
+    "CostOfRevenue": ("cost of sales", "cost of revenue", "cost of goods"),
+    "TotalLiabilities": ("total liabilities",),
+    "LongTermDebt": ("long-term debt",),
+    "Inventory": ("inventor",),
+    "Goodwill": ("goodwill",),
+}
+_CELL = re.compile(r"^\(?-?\$?\s*\(?(\d{1,3}(?:,\d{3})+|\d+)(\.\d+)?\)?$")
+_SCALES = (Decimal(10) ** 6, Decimal(10) ** 3, Decimal(1), Decimal(10) ** 9)
+
+
+@dataclass(frozen=True)
+class Located:
+    page_no: int  # 0-based
+    boxes: list[dict[str, Any]]
+    row_label: str
+    cell: str
+    scale: Decimal
+    label_match: bool
+    uid: int | None = None
+
+
+def parse_cell(cell: str) -> tuple[Decimal, int] | None:
+    """Absolute value and number of decimals of a numeric cell, or None ('%' cells too)."""
+    c = cell.strip().replace("$", "").replace(" ", "")
+    if not c or "%" in c:
+        return None
+    m = _CELL.match(c)
+    if not m:
+        return None
+    try:
+        v = Decimal(m.group(1).replace(",", "") + (m.group(2) or ""))
+    except InvalidOperation:
+        return None
+    return v, len(m.group(2)) - 1 if m.group(2) else 0
+
+
+def _rows(markdown: str) -> list[list[str]]:
+    out = []
+    for line in markdown.splitlines():
+        if not line.startswith("|") or set(line) <= set("|- :"):
+            continue
+        out.append([c.strip() for c in line.strip().strip("|").split("|")])
+    return out
+
+
+def _scales(unit: str, meta: dict[str, Any]) -> tuple[Decimal, ...]:
+    if unit == "USD/shares":
+        return (Decimal(1),)
+    s = meta.get("scale")
+    if s:
+        return (Decimal(str(s)),)
+    return _SCALES
+
+
+def _in_item8(section_path: str | None) -> bool:
+    return bool(section_path) and bool(re.search(r"item\s*8\b", section_path or "", re.I))
+
+
+def locate(
+    units: list[dict[str, Any]], value: Decimal, concept: str, unit: str = "USD"
+) -> Located | None:
+    """Best printed occurrence of `value` (base units) in the document's tables."""
+    target = abs(value)
+    if target == 0:
+        return None
+    words = LABEL_WORDS.get(concept, ())
+    best: tuple[tuple[int, int, int], Located] | None = None
+    for u in units:
+        if u.get("kind") != "table":
+            continue
+        meta = u.get("meta") or {}
+        for scale in _scales(unit, meta):
+            for row in _rows(u.get("text", "")):
+                if not row:
+                    continue
+                label = row[0].lower()
+                for cell in row[1:]:
+                    parsed = parse_cell(cell)
+                    if parsed is None:
+                        continue
+                    shown, dec = parsed
+                    tol = Decimal("0.5") * Decimal(10) ** (-dec) * scale
+                    if dec == 0 and shown < 10:
+                        continue  # bare small integers are footnote marks, counts, etc.
+                    if abs(shown * scale - target) > tol:
+                        continue
+                    lm = any(w in label for w in words)
+                    key = (int(lm), int(_in_item8(u.get("section_path"))), -int(u["page_no"]))
+                    loc = Located(
+                        page_no=int(u["page_no"]),
+                        boxes=[b for b in u.get("boxes", []) if b.get("page_no") == u["page_no"]],
+                        row_label=row[0],
+                        cell=cell,
+                        scale=scale,
+                        label_match=lm,
+                        uid=u.get("uid"),
+                    )
+                    if best is None or key > best[0]:
+                        best = (key, loc)
+    return best[1] if best else None
