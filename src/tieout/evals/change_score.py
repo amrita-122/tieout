@@ -271,7 +271,12 @@ def score_risk(
 
 
 def log_run(
-    name: str, split: str, metrics: dict[str, Any], cfg: dict[str, Any], cost: float
+    name: str,
+    split: str,
+    metrics: dict[str, Any],
+    cfg: dict[str, Any],
+    cost: float,
+    eval_set: str = "changes",
 ) -> int:
     from tieout.db import EvalRunRow, session_factory
     from tieout.evals.run import RUNS_LOG, git_sha
@@ -280,7 +285,7 @@ def log_run(
     clean = json.loads(json.dumps(metrics, default=str).replace("NaN", "null"))
     with session_factory()() as s:
         row = EvalRunRow(
-            git_sha=sha, config=cfg, eval_set="changes", split=split, metrics=clean, cost_usd=cost
+            git_sha=sha, config=cfg, eval_set=eval_set, split=split, metrics=clean, cost_usd=cost
         )
         s.add(row)
         s.commit()
@@ -289,7 +294,7 @@ def log_run(
         "created_at": datetime.now(UTC).isoformat(),
         "git_sha": sha,
         "name": name,
-        "eval_set": "changes",
+        "eval_set": eval_set,
         "split": split,
         "split_sha256": file_sha256(),
         "config": cfg,
