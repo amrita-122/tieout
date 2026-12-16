@@ -123,7 +123,7 @@ Carried over: ~~re-run the verifier test row on the final retrieval config after
 ## Stage 4 — Change report + investigator agent + evidence UI
 Status: **in progress** (branch `stage-4-change-report`; plan decisions ADRs 0034–0037, 2026-12-15).
 
-- [ ] `changes` table migration.
+- [x] `changes` table migration (`702513bff1be`, ADR 0037). Deps added: langgraph, fastapi, uvicorn, scipy (ADR 0034).
 - [ ] Comparable-filing rule (same form + period type; an amendment replaces its original).
 - [ ] Numeric diffs:
   - [ ] YoY same-period comparison
@@ -261,6 +261,7 @@ Status: not started
 ## Session log
 <!-- newest first: YYYY-MM-DD — what was done — result/metric -->
 - 2026-12-15 — **Stage 4 started** (branch `stage-4-change-report`). Plan approved; decisions recorded as ADRs 0034 (deps + PNG page renders), 0035 (change-report scope + change eval set), 0036 (agent measurement), 0037 (`changes` columns). No code or spend yet.
+- 2026-12-15 — Deps added (ADR 0034); `changes` migration `702513bff1be` (ADR 0037 columns, cascade on document delete), round-trip + `alembic check` clean. 183 tests pass.
 - 2026-12-15 — Reranker analysis (dev outputs only, no code or paid runs): reranking after two-stage repeats pages in the top 5 (distinct pages 5.00 → 3.80), reranking first mixes score scales, the rerankers favour prose over tables; correctness unchanged. On run 54 the gold page was in context for 69/75 yet 27 not correct (generation is the bottleneck). Parked as OPEN_QUESTIONS P1 (rerank then diversify) and P2 (Opus generator) until after stage 4. Next: stage 4 in a new session.
 - 2026-12-12 — **Stage 2 done.** Decisions: ADRs 0028 (batch spend, $10 cap), 0029 (Ulta label stays FY2023: FinanceBench uses the end-year convention, dev-only check), 0030 (ablation method), 0031–0033 (the user's answers to OPEN_QUESTIONS #1, #2, #7). Stage-2 branch fast-forwarded to include stage 3.
   - **Fix:** HNSW iterative scan always on. All index versions share one HNSW index, so unfiltered top-50 returned about 42 rows at 0.84 recall vs exact search; top-5 rows were unaffected (0.992).
