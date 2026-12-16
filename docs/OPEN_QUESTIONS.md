@@ -5,7 +5,17 @@ Format: the problem, the options, Claude's recommendation, the stage where it bl
 
 ## Open
 
-None right now.
+- **#31. Change-detection metric definitions (stage 4; blocks reporting).** Drafted in `evals/METRICS.md` › Stage 4 additions, marked *proposed*. One deviation from the approved plan: the plan said the materiality threshold is "tuned on dev", but gold "material move" labels are derived from your checked values with the same rule the detector uses. Tuning the rule would move gold and prediction together, so it can't be tuned against the labels. The metric therefore measures whether XBRL-based detection reproduces what the filing text shows, and the rule (±10%, $10M / $0.05 per share floor) stays a product setting. Risk-matching thresholds (w, threshold, unchanged cut) can still be tuned on the dev risk labels.
+  - *Option A (recommended):* approve the definitions as drafted.
+  - *Option B:* define gold materiality independently (you label "material: yes/no" per row from your own judgement). The rule could then be tuned on dev, but labelling takes more effort and the labels are subjective.
+- **#32. Stage-4 paid runs (blocks step 8).** Estimated ≈ $5.9 in total, above the plan's $3–4:
+  - FinanceBench agent: smoke (5 q) ≈ $0.05; dev, no faithfulness ≈ $0.5; test, with faithfulness (like run 65) ≈ $2.1;
+  - risk lines for the 15 10-K reports, including the risk sheet's embeddings: ≈ $0.07;
+  - explanations, plain and agent, dev and test (≈ 265 change lines): ≈ $1.5;
+  - explanation faithfulness, Sonnet on 25 sampled explanations per mode per split: ≈ $1.7.
+  - *Option A (recommended):* one stage-4 batch with a hard cap of $7 (like ADR 0028), run in the order above; dev before test; I report after each run and stop at the cap.
+  - *Option B:* approve each run separately (ADR 0020).
+  - *Option C:* the same batch without explanation faithfulness (≈ $4.2), reporting only ✓/⚠/— rates and cost.
 
 ## Parked (revisit after stage 4)
 Not decided; parked by the user on 2026-12-15. Each needs the user's approval (and an ADR) before any code or paid run. If either changes the final retrieval or generation stack, re-run the verifier test row (as run 65) and stage 4's agent-vs-pipeline row.
