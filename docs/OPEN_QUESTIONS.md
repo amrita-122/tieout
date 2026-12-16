@@ -5,6 +5,10 @@ Format: the problem, the options, Claude's recommendation, the stage where it bl
 
 ## Open
 
+- **#35. Langfuse self-hosting is heavy (stage 5; blocks the Langfuse Compose services only).** The current self-hosting docs (checked 2026-12-16) list 7 services (web, worker, AI gateway, ClickHouse, MinIO, Redis, Postgres) and ask for at least 4 cores, 16 GiB RAM and 100 GiB disk. ADR 0042 assumed a lighter footprint.
+  - *Option A (recommended):* put Langfuse in an opt-in Compose profile (`docker compose --profile observability up`), never started by default. The tracing code is a no-op when `LANGFUSE_*` is unset, so the app, tests and CI don't need it.
+  - *Option B:* Langfuse Cloud free tier. Nothing to run locally, but it is outward-facing: prompts and filing excerpts go to a third party.
+  - *Option C:* drop Langfuse. Keep per-stage spans in our own JSON logs and on the metrics page (BRIEF allows "a simple metrics page (or Langfuse dashboards)").
 - **#33. ✓ badge when the text still shows a ⚠ (stage 4; display and metric definition).** A line is ✓ when every claim the splitter extracted verifies. A number the splitter did not extract (often in a hedging sentence like "the excerpts do not quantify how much of the $304,000,000 …") still gets a ⚠ from the sweep. So 4 of 122 ✓ lines show a ⚠ in their text. Separately, `parse_numbers` reads "COVID-19" as −19.
   - *Option A (recommended):* ✓ also requires no ⚠ in the rendered text; otherwise the line is ⚠ (in agent mode, that triggers a retry). Also fix the "COVID-19"-style parse (a hyphen after a letter is not a minus sign). This changes the ✓ definition in METRICS.md. The explanation rows would need re-running (≈ $0.55 for agent on dev + test, without faithfulness) to report rates under the new rule.
   - *Option B:* keep the definition, and add a UI note explaining the ⚠ on a ✓ line.
@@ -29,6 +33,11 @@ Not decided; parked by the user on 2026-12-15. Each needs the user's approval (a
   - *Do first (free, dev only):* check the 17 gold-in-context abstentions: strict cite-or-abstain prompt vs broken table chunks (e.g. PAYPAL_2022_10K p.61 balance-sheet chunk has "Current liabilities:" with no line items) vs the model. Fixing chunks or the prompt may be cheaper than Opus.
 
 ## Resolved
+- **ACL roles** → nested scopes, HMAC-signed role cookie. Decided 2026-12-16, [ADR 0044](decisions/0044-acl-roles.md).
+- **Red-team method** → Claude drafts ≈ 40 SYNTHETIC attacks + leak probes, user reviews, canary scoring, separate `redteam-v1` index. Decided 2026-12-16, [ADR 0045](decisions/0045-red-team-method.md).
+- **Advice guardrail** → rules + Haiku classifier, ≈ 60-prompt labelled set. Decided 2026-12-16, [ADR 0046](decisions/0046-advice-guardrail.md).
+- **First-poll scope** → next comparable 10-K for 3–4 watchlist companies, then a cursor. Decided 2026-12-16, [ADR 0047](decisions/0047-poll-scope.md).
+- **Stage-5 schema** → jobs, tombstones, cache_entries columns; entities.poll_cursor. Decided 2026-12-16, [ADR 0048](decisions/0048-stage-5-schema.md).
 - **#34 Job queue** → own `jobs` table + worker (SKIP LOCKED, retries, lease-based stalled-job recovery); no Procrastinate. Decided 2026-12-16, [ADR 0043](decisions/0043-own-job-queue.md).
 - **Stage order** → stage 5 starts on a branch cut from stage 4; stage 4 closes when the labels arrive. Decided 2026-12-16, [ADR 0040](decisions/0040-stage-5-before-stage-4-closeout.md).
 - **EDGAR polling** → built against fixtures; ask before the first live poll. Decided 2026-12-16, [ADR 0041](decisions/0041-edgar-polling-fixtures-first.md).
