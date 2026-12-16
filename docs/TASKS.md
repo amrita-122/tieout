@@ -163,7 +163,7 @@ Status: in progress (branch `stage-5-production`, cut from stage 4; ADR 0040)
 
 - [x] Postgres-backed job queue + worker (ADR 0043: own `jobs` table, `jobs/queue.py` + `jobs/worker.py`).
 - [ ] EDGAR submissions polling: new accession numbers become ingest jobs. Built on fixtures (`ingest/edgar.py`, ADR 0041/0047); live poll pending approval.
-- [ ] HTML → PDF rendering of live filings with headless Chromium (ADR 0009).
+- [x] HTML → PDF rendering of live filings with headless Chromium (ADR 0009; `ingest/html_pdf.py`: JS off, all network blocked).
 - [ ] Incremental indexing:
   - [ ] skip unchanged content by raw_hash / content_hash
   - [ ] re-embed only changed chunks
@@ -260,6 +260,7 @@ Status: not started
 
 ## Session log
 <!-- newest first: YYYY-MM-DD — what was done — result/metric -->
+- 2026-12-16 — HTML → PDF (`ingest/html_pdf.py`): Playwright headless Chromium, JavaScript disabled, offline context + every request aborted and logged (a filing can't fetch remote CSS/images/beacons); derived PDF under data/derived/html_pdf/<raw_hash>.pdf, raw HTML untouched; idempotent. SYNTHETIC fixture test: 2 pages, text intact, script did not run. 257 tests pass.
 - 2026-12-16 — EDGAR poller (`ingest/edgar.py`) + `poll_edgar` job: parses submissions feeds (10-K/10-Q and /A), first poll picks only the next comparable 10-K after the corpus and sets the cursor to the newest feed date (no backlog flood); later polls take everything after the cursor; one `ingest_filing` job per accession (deduped). Live fetcher off unless EDGAR_LIVE=true (ADR 0041); responses kept as immutable raw files. SYNTHETIC fixture; 5 tests, no SEC traffic. 256 tests pass.
 - 2026-12-16 — Job queue + worker (`jobs/queue.py`, `jobs/worker.py`): enqueue idempotent on dedupe_key; claim via FOR UPDATE SKIP LOCKED with DB-clock leases; heartbeat; stalled-lease takeover (counts as an attempt; dead when out of attempts); exponential backoff 30 s → 1 h, dead after max_attempts; worker keeps the lease alive in a thread, records tracebacks' last line; per-window schedule for the EDGAR poll. 7 DB tests (incl. 5 concurrent claimers over 30 jobs). 251 tests pass.
 - 2026-12-16 — **Stage 5 started** (branch `stage-5-production`, cut from stage 4; ADR 0040). Plan approved; ADRs 0041–0048 (EDGAR fixtures first, tooling, own job queue, ACL roles, red-team method, advice guardrail, poll scope, schema). Deps playwright + langfuse (Chromium headless shell installed locally). Langfuse self-hosting turned out heavy (7 services, ≥ 16 GiB): OPEN_QUESTIONS #35. Migration `7d4d91263583`: jobs, tombstones, cache_entries, entities.poll_cursor/last_polled_at; round-trip + `alembic check` clean. 244 tests pass.
