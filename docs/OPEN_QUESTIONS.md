@@ -27,6 +27,10 @@ Not decided; parked by the user on 2026-12-15. Each needs the user's approval (a
   - *Do first (free, dev only):* check the 17 gold-in-context abstentions: strict cite-or-abstain prompt vs broken table chunks (e.g. PAYPAL_2022_10K p.61 balance-sheet chunk has "Current liabilities:" with no line items) vs the model. Fixing chunks or the prompt may be cheaper than Opus.
 
 ## Resolved
+- **Stage-4 dependencies** → langgraph, fastapi, uvicorn, scipy (explicit); web: Vite + React + TS + react-router + vitest; evidence pages as pypdfium2 PNG renders with CSS highlight boxes (no react-pdf). Decided 2026-12-15, [ADR 0034](decisions/0034-stage-4-dependencies.md).
+- **Change-report scope + eval set** → reports only where the previous comparable filing is in the corpus (15 10-K pairs + JPM 10-Q pair); split by company 5/5, locked; ~100 hand-checked numeric rows; risk-factor labels on 4 pairs. Decided 2026-12-15, [ADR 0035](decisions/0035-change-eval-set.md).
+- **Agent measurement** → FinanceBench agent row vs run 65, plus plain vs agent explanations on the change set (≈ $3–4, each run approved). Decided 2026-12-15, [ADR 0036](decisions/0036-agent-measurement.md).
+- **`changes` table** → brief columns + `evidence jsonb`, `meta jsonb`, `created_at`; risk items in derived JSONL. Decided 2026-12-15, [ADR 0037](decisions/0037-changes-table-columns.md).
 - **Semantic cache** → exact normalized-query cache keyed on query + entity + period + acl_scope + index_version; no semantic layer for now. Decided 2026-12-12, [ADR 0031](decisions/0031-exact-query-cache.md).
 - **Risk factors in 10-Qs** → risk-factor diffs and their eval cover 10-K → 10-K only; 10-Qs keep numeric diffs. Decided 2026-12-12, [ADR 0032](decisions/0032-risk-factors-10k-only.md).
 - **pgvector on RDS** → pgvector ≥ 0.8 locally; confirm RDS support before stage 8; fallback higher ef_search / over-fetch. Decided 2026-12-12, [ADR 0033](decisions/0033-pgvector-version-on-rds.md).

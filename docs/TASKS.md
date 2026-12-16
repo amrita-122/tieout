@@ -120,8 +120,8 @@ Carried over: ~~re-run the verifier test row on the final retrieval config after
 
 **Done when:** the verifier row is in the ablation table; numeric match and faithfulness are reported before and after the verifier on test; no unverified number is shown without ⚠.
 
-## Stage 4 — Change report + investigator agent + evidence UI  
-Status: not started
+## Stage 4 — Change report + investigator agent + evidence UI
+Status: **in progress** (branch `stage-4-change-report`; plan decisions ADRs 0034–0037, 2026-12-15).
 
 - [ ] `changes` table migration.
 - [ ] Comparable-filing rule (same form + period type; an amendment replaces its original).
@@ -134,7 +134,7 @@ Status: not started
   - [ ] embedding + title similarity, Hungarian/greedy matching
   - [ ] LLM classification of low-similarity pairs
   - [ ] 10-K → 10-K only (ADR 0032)
-- [ ] Planted-change eval set (ADR 0010), about 10 companies × consecutive filings:
+- [ ] Planted-change eval set (ADRs 0010, 0035): 15 consecutive 10-K pairs (10 companies) + JPM 10-Q pair, split by company 5/5:
   - [ ] Claude drafts candidate numeric changes and restatements
   - [ ] the **user hand-checks about 100** against the filing text
   - [ ] risk-factor changes are hand-labelled
@@ -142,7 +142,7 @@ Status: not started
 - [ ] Investigator LangGraph graph:
   - [ ] plan → retrieve → draft → verify → decide
   - [ ] caps: 2 retries, token budget, timeout
-- [ ] Measure the agent vs the plain pipeline (ablation row).
+- [ ] Measure the agent vs the plain pipeline (ADR 0036): FinanceBench row vs run 65, and plain vs agent explanations on the change set.
 - [ ] REST endpoints:
   - [ ] /entities
   - [ ] /entities/{id}/documents
@@ -150,8 +150,8 @@ Status: not started
   - [ ] /changes/{id}/evidence
   - [ ] /pages/{id}
 - [ ] Frontend setup:
-  - [ ] React + TS in `web/` (needs Node installed, OPEN_QUESTIONS #9)
-  - [ ] PDF viewer
+  - [ ] React + TS in `web/` (Vite, react-router, vitest; ADR 0034)
+  - [ ] page viewer: pypdfium2 PNG renders + CSS highlight boxes (ADR 0034)
 - [ ] UI: watchlist page, change report page with badges, and the evidence view (side-by-side pages, highlights, explanation, citations).
 - [ ] UI output sanitization: no remote images, and links only to allowlisted domains.
 - [ ] Weekly digest: generate as a file first. Sending by email/Slack needs approval.
@@ -260,6 +260,7 @@ Status: not started
 
 ## Session log
 <!-- newest first: YYYY-MM-DD — what was done — result/metric -->
+- 2026-12-15 — **Stage 4 started** (branch `stage-4-change-report`). Plan approved; decisions recorded as ADRs 0034 (deps + PNG page renders), 0035 (change-report scope + change eval set), 0036 (agent measurement), 0037 (`changes` columns). No code or spend yet.
 - 2026-12-15 — Reranker analysis (dev outputs only, no code or paid runs): reranking after two-stage repeats pages in the top 5 (distinct pages 5.00 → 3.80), reranking first mixes score scales, the rerankers favour prose over tables; correctness unchanged. On run 54 the gold page was in context for 69/75 yet 27 not correct (generation is the bottleneck). Parked as OPEN_QUESTIONS P1 (rerank then diversify) and P2 (Opus generator) until after stage 4. Next: stage 4 in a new session.
 - 2026-12-12 — **Stage 2 done.** Decisions: ADRs 0028 (batch spend, $10 cap), 0029 (Ulta label stays FY2023: FinanceBench uses the end-year convention, dev-only check), 0030 (ablation method), 0031–0033 (the user's answers to OPEN_QUESTIONS #1, #2, #7). Stage-2 branch fast-forwarded to include stage 3.
   - **Fix:** HNSW iterative scan always on. All index versions share one HNSW index, so unfiltered top-50 returned about 42 rows at 0.84 recall vs exact search; top-5 rows were unaffected (0.992).
