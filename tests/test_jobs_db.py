@@ -87,7 +87,7 @@ def test_expired_lease_is_reclaimed_by_another_worker(
         assert not queue.heartbeat(s, jid, "dead-worker")  # the old worker lost it
         assert not queue.complete(s, jid, "dead-worker")
         assert queue.complete(s, jid, "live-worker")
-    assert status(sessions, jid).status == "done"  # type: ignore[arg-type]
+    assert status(sessions, jid).status == "done"
 
 
 def test_fail_backs_off_then_dead_after_max_attempts(
