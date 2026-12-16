@@ -260,6 +260,7 @@ Status: not started
 
 ## Session log
 <!-- newest first: YYYY-MM-DD — what was done — result/metric -->
+- 2026-12-15 — Reranker analysis (dev outputs only, no code or paid runs): reranking after two-stage repeats pages in the top 5 (distinct pages 5.00 → 3.80), reranking first mixes score scales, the rerankers favour prose over tables; correctness unchanged. On run 54 the gold page was in context for 69/75 yet 27 not correct (generation is the bottleneck). Parked as OPEN_QUESTIONS P1 (rerank then diversify) and P2 (Opus generator) until after stage 4. Next: stage 4 in a new session.
 - 2026-12-12 — **Stage 2 done.** Decisions: ADRs 0028 (batch spend, $10 cap), 0029 (Ulta label stays FY2023: FinanceBench uses the end-year convention, dev-only check), 0030 (ablation method), 0031–0033 (the user's answers to OPEN_QUESTIONS #1, #2, #7). Stage-2 branch fast-forwarded to include stage 3.
   - **Fix:** HNSW iterative scan always on. All index versions share one HNSW index, so unfiltered top-50 returned about 42 rows at 0.84 recall vs exact search; top-5 rows were unaffected (0.992).
   - **Code:** `--retrieval-only` eval mode (free dev tuning); bge cross-encoder reranker with a sqlite score cache (`retrieval/rerank.py`, sentence-transformers per ADR 0019) and a `before_two_stage` toggle; the verified pipeline now applies the configured query transform plus the router's sub-questions. 182 tests pass.

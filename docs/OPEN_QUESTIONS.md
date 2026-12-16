@@ -7,6 +7,25 @@ Format: the problem, the options, Claude's recommendation, the stage where it bl
 
 None right now.
 
+## Parked (revisit after stage 4)
+Not decided; parked by the user on 2026-12-15. Each needs the user's approval (and an ADR) before any code or paid run. If either changes the final retrieval or generation stack, re-run the verifier test row (as run 65) and stage 4's agent-vs-pipeline row.
+
+- **P1. Rerank, then spread across pages.**
+  - *Problem:* both rerankers lowered page R@5 (dev 0.787 → 0.640 / 0.720; test 0.762 → 0.631 / 0.660). Correctness did not fall (dev 0.560 → 0.573 / 0.560; test 0.653 → 0.680 / 0.693).
+  - *Dev-only analysis (runs 49–53):*
+    - Rerank after two-stage re-sorts by chunk score (`retrieval/rerank.py`), undoing two-stage's one-chunk-per-page order (`retrieval/two_stage.py`). Distinct pages in the top 5 fell 5.00 → 3.80 (base) / 3.97 (m3). 12 of run 50's 15 lost questions had repeated pages in the top 5.
+    - Rerank before two-stage mixes scales: the top 30 get sigmoid scores (0–1), hits 31–50 keep RRF scores (≈0.02–0.06), and `second_weight` was tuned on the RRF scale.
+    - The rerankers prefer prose to markdown tables (12 of 15 lost gold chunks were tables) and don't tell periods apart (JPM Q2 three-month vs year-to-date).
+    - Page R@5 overstates the harm: reranked "misses" were still answered correctly 41–42% of the time vs ≈25% in other rows (another page often holds the answer).
+    - Ruled out: truncation (0 of 375 pairs over 512 tokens).
+  - *Option A (recommended):* new toggle `retrieval.rerank.then_diversify`. Rerank the whole candidate pool (`top_n` = `candidates`, no mixed scales), then run `doc_page_chunk` on cross-encoder scores; tune `second_weight` on dev. Retrieval-only dev run ≈ a few cents (multi-query calls; rerank is local/cached). Enters the stack only under ADR 0030.
+  - *Option B:* leave reranking out; document the analysis in `evals/ABLATION.md`.
+  - *Optional extra (eval change, needs ADR):* a distinct-pages page R@5 reported next to the current metric.
+- **P2. Opus 5.5 as the generator.**
+  - *Problem:* on the final stack (dev run 54) the gold page was in context for 69/75 questions, yet 17 abstained and 10 were wrong. The answer step is now the bottleneck.
+  - *Option A (recommended):* one dev ablation row with `generation.model: claude-opus-5-5` (≈40× Haiku per token, ≈ $2.50–3 per 75-question dev run incl. judge; slower). Needs an ADR (model choice, CLAUDE.md gate) and spend approval (ADR 0020).
+  - *Do first (free, dev only):* check the 17 gold-in-context abstentions: strict cite-or-abstain prompt vs broken table chunks (e.g. PAYPAL_2022_10K p.61 balance-sheet chunk has "Current liabilities:" with no line items) vs the model. Fixing chunks or the prompt may be cheaper than Opus.
+
 ## Resolved
 - **Semantic cache** → exact normalized-query cache keyed on query + entity + period + acl_scope + index_version; no semantic layer for now. Decided 2026-12-12, [ADR 0031](decisions/0031-exact-query-cache.md).
 - **Risk factors in 10-Qs** → risk-factor diffs and their eval cover 10-K → 10-K only; 10-Qs keep numeric diffs. Decided 2026-12-12, [ADR 0032](decisions/0032-risk-factors-10k-only.md).
