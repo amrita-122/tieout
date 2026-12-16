@@ -10,6 +10,10 @@ Idempotent: a filing's rows are replaced in one transaction.
 
     uv run python -m tieout.changes.report --all [--no-risk]
     uv run python -m tieout.changes.report --doc 39
+    uv run python -m tieout.changes.report --all --explain agent [--split dev]
+
+`--explain plain|agent` runs the investigator (agents/investigator.py) on every line
+of the rebuilt reports (paid: Haiku plan/draft/verify calls + query embeddings).
 """
 
 from __future__ import annotations
@@ -235,12 +239,58 @@ def write_rows(s: Session, new_doc_id: int, rows: list[ChangeRow]) -> int:
     return len(rows)
 
 
+def explain_rows(
+    rows: list[ChangeRow], cfg_path: str, mode: str, meter: Any, workers: int = 6
+) -> dict[str, int]:
+    """Run the investigator on stored rows (needs ids) and save outcomes. Returns counts."""
+    from concurrent.futures import ThreadPoolExecutor
+
+    import yaml
+
+    from tieout.agents.investigator import apply_result, case_from_row, investigate
+    from tieout.db import session_factory
+    from tieout.index.embeddings import Embedder
+    from tieout.llm.anthropic_provider import AnthropicProvider
+    from tieout.pipelines.rag import RagPipeline
+
+    with open(cfg_path) as fh:
+        acfg = yaml.safe_load(fh)
+    pipe = RagPipeline(acfg, AnthropicProvider(), Embedder(), meter)
+    sf = session_factory()
+    ids = [r.id for r in rows]
+
+    def one(cid: int) -> str:
+        with sf() as s:
+            row = s.get(ChangeRow, cid)
+            assert row is not None
+            case = case_from_row(s, row)
+            res = investigate(case, pipe, acfg, mode, meter)
+            apply_result(row, case, res, mode)
+            s.commit()
+            return res.outcome
+
+    counts: dict[str, int] = {}
+    with ThreadPoolExecutor(max_workers=workers) as pool:
+        for outcome in pool.map(one, ids):
+            counts[outcome] = counts.get(outcome, 0) + 1
+    return counts
+
+
+def _title(s: Session, doc_id: int) -> str:
+    d = s.get(DocumentRow, doc_id)
+    return d.title if d else str(doc_id)
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description="build change reports (stage 4)")
     g = ap.add_mutually_exclusive_group(required=True)
     g.add_argument("--all", action="store_true")
     g.add_argument("--doc", type=int)
     ap.add_argument("--no-risk", action="store_true", help="skip risk factors (no API calls)")
+    ap.add_argument("--explain", choices=["none", "plain", "agent"], default="none")
+    ap.add_argument("--config", default="configs/agent_investigator.yaml")
+    ap.add_argument("--split", choices=["dev", "test"], help="only this change-set split")
+    ap.add_argument("--workers", type=int, default=6)
     a = ap.parse_args()
 
     from tieout.config import get_settings
@@ -261,6 +311,11 @@ def main() -> None:
             todo = [p for p in todo if p[0].id == a.doc]
             if not todo:
                 raise SystemExit(f"doc {a.doc} has no consecutive comparable filing (ADR 0035)")
+        if a.split:
+            from tieout.evals.changes import load_split, pair_id
+
+            keep = set(load_split()[a.split]["pairs"])
+            todo = [(n, o) for n, o in todo if pair_id(_title(s, n.id), _title(s, o.id)) in keep]
         for new, old in todo:
             rows = build_pair(s, new, old, cfg, deps)
             n = write_rows(s, new.id, rows)
@@ -270,6 +325,9 @@ def main() -> None:
                 by[r.change_type] = by.get(r.change_type, 0) + 1
             title = s.get(DocumentRow, new.id)
             print(f"{title.title if title else new.id}: {n} changes {by}")
+            if a.explain != "none" and rows:
+                counts = explain_rows(rows, a.config, a.explain, meter, a.workers)
+                print(f"  explained ({a.explain}): {counts}")
     print(f"cost ${meter.total_usd():.4f}", meter.summary())
 
 
