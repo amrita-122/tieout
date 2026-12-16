@@ -105,3 +105,17 @@ def test_timeout_is_honoured() -> None:
     r = run_loop(s, Caps(max_retries=2, timeout_s=0.03))
     assert (r.outcome, r.stop_reason) == ("unexplained", "timeout")
     assert s.calls.count("draft") == 1
+
+
+def test_empty_draft_is_no_answer_not_verified() -> None:
+    from tieout.agents.loop import no_answer
+
+    assert no_answer("") and no_answer("  \n") and no_answer("NO_EXPLANATION")
+    assert not no_answer("Revenue rose [C1].")
+
+
+def test_empty_drafts_end_unexplained_even_if_verifier_would_pass() -> None:
+    s = Script([verdict()] * 3, drafts=["", " ", ""])  # zero claims would "pass"
+    r = run_loop(s, Caps(max_retries=2))
+    assert (r.outcome, r.stop_reason, r.attempts) == ("unexplained", "no_answer", 3)
+    assert "verify" not in s.calls

@@ -190,6 +190,8 @@ class ChangeNodes:
         self.pipe = pipe
         self.cfg = cfg
         self.gen_model: str = cfg["generation"]["model"]
+        self.gen_max_tokens: int = cfg["generation"].get("max_tokens", 4096)
+        self.draft_stops: list[str | None] = []  # stop_reason per draft, for the trace
         self.plan_model: str = (cfg.get("agent") or {}).get("plan_model", self.gen_model)
         vc = cfg.get("verifier") or {}
         self.ver_model: str = vc.get("model", self.gen_model)
@@ -258,9 +260,13 @@ class ChangeNodes:
                 f"Use only the facts and excerpts; if they do not explain it, reply {NO_ANSWER}."
             )
         resp = self.pipe.llm.complete(
-            model=self.gen_model, system=EXPLAIN_SYSTEM, user=user, max_tokens=600
+            model=self.gen_model,
+            system=EXPLAIN_SYSTEM,
+            user=user,
+            max_tokens=self.gen_max_tokens,
         )
         meter.add("generate", resp.usage)
+        self.draft_stops.append(resp.stop_reason)
         return resp.text
 
     def verify(self, draft: str, r: Retrieval, meter: CostMeter) -> Verified:
@@ -288,7 +294,10 @@ def caps_from(cfg: dict[str, Any], mode: str | None = None) -> Caps:
 def investigate(
     case: ChangeCase, pipe: RagPipeline, cfg: dict[str, Any], mode: str, meter: CostMeter
 ) -> LoopResult:
-    return run_loop(ChangeNodes(case, pipe, cfg), caps_from(cfg, mode), meter)
+    nodes = ChangeNodes(case, pipe, cfg)
+    res = run_loop(nodes, caps_from(cfg, mode), meter)
+    res.extra["draft_stop_reasons"] = nodes.draft_stops
+    return res
 
 
 def apply_result(row: ChangeRow, case: ChangeCase, res: LoopResult, mode: str) -> None:
@@ -319,6 +328,7 @@ def apply_result(row: ChangeRow, case: ChangeCase, res: LoopResult, mode: str) -
         "cost_usd": round(res.cost_usd, 6),
         "latency_s": round(res.latency_s, 2),
         "draft": res.draft,
+        "draft_stop_reasons": res.extra.get("draft_stop_reasons", []),
         "claims": [c.model_dump(mode="json") for c in (v.claims if v else [])],
         "facts": [f.model_dump(mode="json") for f in case.facts],
         "calculations": [k.model_dump(mode="json") for k in case.calcs],

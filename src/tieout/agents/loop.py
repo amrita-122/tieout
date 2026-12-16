@@ -90,6 +90,7 @@ class LoopResult:
     steps: list[str]
     cost_usd: float
     latency_s: float
+    extra: dict[str, Any] = field(default_factory=dict)  # node-specific trace (e.g. stop reasons)
 
 
 NO_ANSWER = "NO_EXPLANATION"
@@ -98,6 +99,12 @@ NO_ANSWER = "NO_EXPLANATION"
 def failed_claims_feedback(v: Verified) -> str:
     bad = [c for c in v.claims if c.status in ("unsupported", "unverified")]
     return "\n".join(f"- {c.text} ({c.note or c.status})" for c in bad)
+
+
+def no_answer(draft: str) -> bool:
+    """An empty draft counts as no answer: with no claims, it would otherwise pass."""
+    d = draft.strip()
+    return not d or d.startswith(NO_ANSWER)
 
 
 def passed(v: Verified) -> bool:
@@ -137,7 +144,7 @@ def build_loop(nodes: LoopNodes, caps: Caps, meter: TeeMeter, t0: float) -> Any:
     def verify(state: LoopState) -> LoopState:
         if (why := over(state)) is not None:
             return {"outcome": "unexplained", "stop_reason": why}
-        if state["draft"].strip().startswith(NO_ANSWER):
+        if no_answer(state["draft"]):
             return {"steps": [*state["steps"], "verify(skipped: no answer)"]}
         v = nodes.verify(state["draft"], state["retrieval"], meter)
         return {"verified": v, "steps": [*state["steps"], "verify"]}
@@ -145,19 +152,19 @@ def build_loop(nodes: LoopNodes, caps: Caps, meter: TeeMeter, t0: float) -> Any:
     def decide(state: LoopState) -> LoopState:
         v = state.get("verified")
         a = state.get("attempt", 0)
-        no_answer = state["draft"].strip().startswith(NO_ANSWER)
-        if v is not None and not no_answer and passed(v):
+        none = no_answer(state["draft"])
+        if v is not None and not none and passed(v):
             return {"outcome": "verified", "stop_reason": "passed"}
         if a < caps.max_retries and over(state) is None:
             fb = (
                 "The excerpts did not explain the change."
-                if no_answer or v is None
+                if none or v is None
                 else failed_claims_feedback(v)
             )
             return {"attempt": a + 1, "feedback": fb, "steps": [*state["steps"], "retry"]}
-        if v is not None and not no_answer and not v.core_failed:
+        if v is not None and not none and not v.core_failed:
             return {"outcome": "unverified", "stop_reason": "warnings_after_retries"}
-        reason = over(state) or ("no_answer" if no_answer else "core_failed")
+        reason = over(state) or ("no_answer" if none else "core_failed")
         return {"outcome": "unexplained", "stop_reason": reason}
 
     def stopped(state: LoopState) -> str:
