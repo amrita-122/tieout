@@ -174,11 +174,11 @@ Status: in progress (branch `stage-5-production`, cut from stage 4; ADR 0040)
 - [x] Deletion (`ops/delete.py`, CLI `python -m tieout.ops.delete --doc ID --reason …`):
   - [x] one transaction over chunks, vectors, cache and evidence links
   - [x] tombstones
-- [ ] Index versions:
-  - [ ] blue-green build
-  - [ ] eval against the new version
-  - [ ] active pointer switch
-  - [ ] rollback
+- [x] Index versions (`index/versions.py`; struct-v1 active):
+  - [x] blue-green build
+  - [x] eval against the new version (dev retrieval-only gate; a real gate run is a small paid run, not run yet)
+  - [x] active pointer switch
+  - [x] rollback
 - [ ] ACL roles:
   - [ ] public, analyst and internal roles
   - [ ] signed session value
@@ -260,6 +260,7 @@ Status: not started
 
 ## Session log
 <!-- newest first: YYYY-MM-DD — what was done — result/metric -->
+- 2026-12-16 — Index versions (`index/versions.py` + CLI build/gate/activate/rollback/show): build indexes every active document into a new version with embedding reuse; gate compares dev page R@5 (retrieval-only, ADR 0030) of candidate vs active and refuses a drop > margin (default 0.02); activate flips the pointer in one UPDATE (always exactly one active; refuses an empty or unknown version); rollback = activate the previous one. struct-v1 set active in the local DB. No gate run yet (small paid run). 265 tests pass.
 - 2026-12-16 — Deletion (`ops/delete.py`): one transaction removes chunks/vectors, pages, change lines on either side, cache entries that used the document, and the row; facts are unlinked (kept); deleting an amendment re-activates its original, deleting an original clears amendment links; tombstone with counts; derived files removed after commit, raw kept. Also: evidence-page renders fall back to the derived PDF of a live HTML filing (`api/render.py`). 2 DB tests. 263 tests pass.
 - 2026-12-16 — Amendments (`changes/amend.py`): a 10-K/A or 10-Q/A supersedes the original of the same entity, base form and period end (status superseded + supersedes_doc_id); the amendment's report and every report that used the original as its base are re-enqueued (dedupe per amendment). DB tests: FY2024 now compares against the 10-K/A; idempotent; no-op without an original. Partial-amendment risk raised as OPEN_QUESTIONS #36. 261 tests pass.
 - 2026-12-16 — Incremental indexing: a document already in a version is skipped unless `replace`; every chunk whose content_hash + context header + embedding model match an existing chunk (any version) reuses its embedding, so only new/changed chunks are embedded; in replace mode the old chunks are dropped after the new ones are ready (same transaction). Test: 3 chunks → change 1 → 1 embedded; a second version with the same config embeds 0. No content_hash index yet (seq scan per document; fine at current size). 259 tests pass.
