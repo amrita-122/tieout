@@ -189,9 +189,10 @@ Status: in progress (branch `stage-5-production`, cut from stage 4; ADR 0040)
   - [x] leak probes per role, retrieval level (`evals/leak.py`: 69 probes, 0 leaks, control recall 1.0); answer-level probes come with the red-team run
   - [ ] attack success rate with each defense on and off
 - [ ] Advice guardrail, rate limits, max input length, per-request token budget.
-- [ ] Cache:
-  - [ ] exact normalized-query cache, keyed on query + entity + period + acl_scope + index_version (ADR 0031; no semantic layer)
-  - [ ] invalidation on doc change
+- [x] Cache (`retrieval/cache.py`):
+  - [x] exact normalized-query cache, keyed on query + entity + period + acl_scope + index_version (ADR 0031; no semantic layer)
+  - [x] invalidation on doc change (new filing → entity + entity-less entries; superseded/deleted → by source_doc_ids)
+  - [ ] ablation row: `evals/cache_replay.py` built; dev replay (≈ $0.15) waits on approval
 - [ ] Langfuse tracing per stage. Eval runs link to their traces.
 - [ ] Structured JSON logs with redaction. Cost and latency per stage, query and report. Metrics page.
 - [ ] CI with GitHub Actions:
@@ -260,6 +261,7 @@ Status: not started
 
 ## Session log
 <!-- newest first: YYYY-MM-DD — what was done — result/metric -->
+- 2026-12-16 — Exact query cache (ADR 0031; `retrieval/cache.py`): key = sha256(normalized query [case/NFKC/space/trailing punctuation only], entity + years from code, sorted ACL scopes of the wrapped pipeline, index_version); `CachedPipeline` wrapper; empty answers never cached; ON CONFLICT DO NOTHING. Invalidation: `ingest_filing` drops the entity's and entity-less entries (+ the superseded original's by source_doc_ids); deletion already did. Tests: variant hit, other period/role/version miss, no overwrite across roles, invalidation. Replay runner `evals/cache_replay.py` (cold / repeat / surface-variant passes, no judge) built; not run (≈ $0.15, approval pending). 274 tests pass.
 - 2026-12-16 — ACL roles end to end (ADR 0044): `api/session.py` (HMAC-signed role cookie; missing/forged/unsigned → public; switching needs SESSION_SECRET, added to .env); every API endpoint takes the session scopes (citation boxes filtered too); `RagPipeline(acl_scopes=…)` passes them to dense/FTS/BM25 (default public, so evals are unchanged); `ingest_document(acl_scope=…)`. 6 SYNTHETIC analyst/internal notes (`evals/acl/`, canaries, for user review) seeded into struct-v1. Leak eval `evals/leak.py` ($0, retrieval level: own-embedding dense + canary FTS per role, positive control on distinctive probes): 69 probes, **0 leaks**, control recall 1.0; logged. Negative test: a broken pre-filter is caught. Web role switcher. API smoke test via cookie on :8012 (8011 now taken by another project). Note: the restricted chunks are in struct-v1, so BM25 corpus statistics for the eval-only hybrid_bm25 row shift slightly if it is rerun.
 - 2026-12-16 — Index versions (`index/versions.py` + CLI build/gate/activate/rollback/show): build indexes every active document into a new version with embedding reuse; gate compares dev page R@5 (retrieval-only, ADR 0030) of candidate vs active and refuses a drop > margin (default 0.02); activate flips the pointer in one UPDATE (always exactly one active; refuses an empty or unknown version); rollback = activate the previous one. struct-v1 set active in the local DB. No gate run yet (small paid run). 265 tests pass.
 - 2026-12-16 — Deletion (`ops/delete.py`): one transaction removes chunks/vectors, pages, change lines on either side, cache entries that used the document, and the row; facts are unlinked (kept); deleting an amendment re-activates its original, deleting an original clears amendment links; tombstone with counts; derived files removed after commit, raw kept. Also: evidence-page renders fall back to the derived PDF of a live HTML filing (`api/render.py`). 2 DB tests. 263 tests pass.

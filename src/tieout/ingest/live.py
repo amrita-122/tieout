@@ -176,6 +176,15 @@ def ingest_filing(
     )
     s.commit()
     res.steps.append(f"indexed {version}: +{res.chunks_added} chunks")
+
+    # 6. cached answers that the new filing (or its superseded original) may change
+    from tieout.retrieval.cache import invalidate_docs, invalidate_entity
+
+    dropped = invalidate_entity(s, doc.entity_id)
+    if res.superseded:
+        dropped += invalidate_docs(s, [res.superseded])
+    s.commit()
+    res.steps.append(f"cache: dropped {dropped} entries")
     return res
 
 
