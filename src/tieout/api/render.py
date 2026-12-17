@@ -23,6 +23,13 @@ _lock = threading.Lock()  # pdfium is not thread-safe
 def raw_pdf(title: str, raw_hash: str) -> Path:
     p = FB_DIR / "pdfs" / f"{title}.pdf"
     if not p.exists():
+        # Live EDGAR filings: raw_hash is the raw HTML's; the page images come from its
+        # derived PDF (ADR 0009), the same file Docling parsed.
+        from tieout.ingest.html_pdf import pdf_path
+
+        derived = pdf_path(raw_hash)
+        if derived.exists():
+            return derived
         raise FileNotFoundError(f"no raw PDF for {title}")
     if hashlib.sha256(p.read_bytes()).hexdigest() != raw_hash:
         raise ValueError(f"raw PDF for {title} does not match its raw_hash")
