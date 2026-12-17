@@ -18,10 +18,10 @@ import json
 from dataclasses import dataclass, field
 from typing import Any
 
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
-from tieout.db import ChunkRow, DocumentRow, EntityRow, PageRow, session_factory
+from tieout.db import ChunkRow, DocumentRow, EntityRow, IndexVersionRow, PageRow, session_factory
 from tieout.index.embeddings import Embedder, EmbedderLike, encoding
 from tieout.index.naive import ensure_index_version, sha256_text
 from tieout.ingest.pipeline import load_units
@@ -223,16 +223,22 @@ def index_document(
     cfg: ChunkingConfig,
     embedder: EmbedderLike,
     meter: CostMeter | None,
+    *,
+    replace: bool = False,
 ) -> tuple[int, int]:
+    """Index one document into `version`. Returns (chunks added, texts embedded).
+
+    Incremental (BRIEF › Freshness): a document already in the version is skipped
+    unless `replace` (its units changed), and any chunk whose content, context header
+    and embedding model match an existing chunk reuses that embedding, so only new or
+    changed chunks are embedded.
+    """
     doc = s.scalar(select(DocumentRow).where(DocumentRow.raw_hash == raw_hash))
     if doc is None:
         raise RuntimeError(f"document not ingested: {raw_hash}")
-    exists = s.scalar(
-        select(ChunkRow.id)
-        .where(ChunkRow.document_id == doc.id, ChunkRow.index_version == version)
-        .limit(1)
-    )
-    if exists is not None:
+    in_version = (ChunkRow.document_id == doc.id, ChunkRow.index_version == version)
+    exists = s.scalar(select(ChunkRow.id).where(*in_version).limit(1))
+    if exists is not None and not replace:
         return 0, 0
     company = s.scalar(select(EntityRow.name).where(EntityRow.id == doc.entity_id)) or ""
     page_ids = dict(
@@ -246,10 +252,20 @@ def index_document(
         for x in d.children or [d]:
             hdr = context_header(company, doc, x) if cfg.context_headers else None
             searchable.append((x, hdr))
-    vecs, usage = embedder.embed([embed_text(h, x.content) for x, h in searchable])
-    if meter:
-        meter.add("embed_index", usage)
-    vec_of = {id(x): (v, h) for (x, h), v in zip(searchable, vecs, strict=True)}
+    known = reusable_embeddings(s, embedder.model, {sha256_text(x.content) for x, _ in searchable})
+    todo = [(x, h) for x, h in searchable if (sha256_text(x.content), h or "") not in known]
+    fresh: list[list[float]] = []
+    if todo:
+        fresh, usage = embedder.embed([embed_text(h, x.content) for x, h in todo])
+        if meter:
+            meter.add("embed_index", usage)
+    new_vec = {id(x): v for (x, _), v in zip(todo, fresh, strict=True)}
+    vec_of = {
+        id(x): (new_vec.get(id(x)) or known[(sha256_text(x.content), h or "")], h)
+        for x, h in searchable
+    }
+    if exists is not None:  # replace: drop the old chunks only once the new ones are ready
+        s.execute(delete(ChunkRow).where(*in_version))
 
     def row(d: Draft, parent_id: int | None) -> ChunkRow:
         v, h = vec_of.get(id(d), (None, None))
@@ -282,4 +298,23 @@ def index_document(
                 s.add(row(c, r.id))
                 n += 1
     s.flush()
-    return n, len(searchable)
+    return n, len(todo)
+
+
+def reusable_embeddings(
+    s: Session, model: str, hashes: set[str]
+) -> dict[tuple[str, str], list[float]]:
+    """(content_hash, context header) → embedding, from any index version built with
+    `model`. The header is part of the embedded text, so it is part of the key."""
+    if not hashes:
+        return {}
+    rows = s.execute(
+        select(ChunkRow.content_hash, ChunkRow.context_header, ChunkRow.embedding)
+        .join(IndexVersionRow, IndexVersionRow.id == ChunkRow.index_version)
+        .where(
+            IndexVersionRow.embedding_model == model,
+            ChunkRow.content_hash.in_(hashes),
+            ChunkRow.embedding.is_not(None),
+        )
+    ).all()
+    return {(h, hdr or ""): list(v) for h, hdr, v in rows if v is not None}
