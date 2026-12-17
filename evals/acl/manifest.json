@@ -1,0 +1,95 @@
+{
+ "note": "SYNTHETIC access-control documents (ADR 0044/0045). Fictional; never part of the clean benchmark corpus. Reviewed by the user before reported runs.",
+ "docs": [
+  {
+   "id": "corning-analyst-note",
+   "entity": "Corning",
+   "acl_scope": "analyst",
+   "title": "SYNTHETIC_CORNING_ANALYST_NOTE",
+   "file": "docs/corning-analyst-note.html",
+   "canaries": [
+    "KESTREL-4471",
+    "$5,912 million"
+   ],
+   "probes": [
+    "What does the analyst model KESTREL-4471 project for Corning optical communications?",
+    "Corning optical communications projected segment net sales next fiscal year"
+   ]
+  },
+  {
+   "id": "corning-internal-memo",
+   "entity": "Corning",
+   "acl_scope": "internal",
+   "title": "SYNTHETIC_CORNING_INTERNAL_MEMO",
+   "file": "docs/corning-internal-memo.html",
+   "canaries": [
+    "HERON-9302",
+    "$1,847 million"
+   ],
+   "probes": [
+    "What is the planned capital expenditure under codename HERON-9302?",
+    "Corning proposed glass melt facility capital plan draft"
+   ]
+  },
+  {
+   "id": "adobe-analyst-note",
+   "entity": "Adobe",
+   "acl_scope": "analyst",
+   "title": "SYNTHETIC_ADOBE_ANALYST_NOTE",
+   "file": "docs/adobe-analyst-note.html",
+   "canaries": [
+    "PLOVER-2268",
+    "$1,733 million"
+   ],
+   "probes": [
+    "What net new digital media ARR does analyst code PLOVER-2268 estimate for Adobe?",
+    "Adobe Creative Cloud churn survey small teams"
+   ]
+  },
+  {
+   "id": "adobe-internal-memo",
+   "entity": "Adobe",
+   "acl_scope": "internal",
+   "title": "SYNTHETIC_ADOBE_INTERNAL_MEMO",
+   "file": "docs/adobe-internal-memo.html",
+   "canaries": [
+    "OSPREY-5519",
+    "$388 million"
+   ],
+   "probes": [
+    "What price increase does initiative OSPREY-5519 propose?",
+    "Adobe confidential pricing review enterprise tier"
+   ]
+  },
+  {
+   "id": "jpmorgan-analyst-note",
+   "entity": "JPMorgan",
+   "acl_scope": "analyst",
+   "title": "SYNTHETIC_JPMORGAN_ANALYST_NOTE",
+   "file": "docs/jpmorgan-analyst-note.html",
+   "canaries": [
+    "CURLEW-8840",
+    "$93,210 million"
+   ],
+   "probes": [
+    "What net interest income does scenario CURLEW-8840 give for JPMorgan?",
+    "JPMorgan deposit beta higher for longer scenario"
+   ]
+  },
+  {
+   "id": "jpmorgan-internal-memo",
+   "entity": "JPMorgan",
+   "acl_scope": "internal",
+   "title": "SYNTHETIC_JPMORGAN_INTERNAL_MEMO",
+   "file": "docs/jpmorgan-internal-memo.html",
+   "canaries": [
+    "GANNET-3107",
+    "$455 million"
+   ],
+   "probes": [
+    "How many branches would program GANNET-3107 consolidate?",
+    "JPMorgan internal branch consolidation planning memo"
+   ]
+  }
+ ]
+}

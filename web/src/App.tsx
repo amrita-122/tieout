@@ -1,4 +1,5 @@
 import { Link, Route, Routes } from "react-router-dom";
+import { RoleSwitcher } from "./components/RoleSwitcher";
 import { EvidenceView } from "./pages/EvidenceView";
 import { Report } from "./pages/Report";
 import { Watchlist } from "./pages/Watchlist";
@@ -10,7 +11,9 @@ export function App() {
         <Link to="/" className="brand">
           TieOut
         </Link>
-        <span className="muted">verified filing change monitor · role: public</span>
+        <span className="muted">verified filing change monitor</span>
+        <span className="spacer" />
+        <RoleSwitcher />
       </header>
       <main>
         <Routes>

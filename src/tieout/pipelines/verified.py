@@ -57,9 +57,14 @@ def _fmt_value(v: Any, unit: str) -> str:
 
 class VerifiedPipeline(RagPipeline):
     def __init__(
-        self, cfg: dict[str, Any], llm: LLMProvider, embedder: Embedder, meter: CostMeter
+        self,
+        cfg: dict[str, Any],
+        llm: LLMProvider,
+        embedder: Embedder,
+        meter: CostMeter,
+        **kw: Any,
     ) -> None:
-        super().__init__(cfg, llm, embedder, meter)
+        super().__init__(cfg, llm, embedder, meter, **kw)
         self.router_cfg: dict[str, Any] = cfg.get("router") or {}
         self.ver_cfg: dict[str, Any] = cfg.get("verifier") or {}
         self.facts_cfg: dict[str, Any] = cfg.get("facts") or {}

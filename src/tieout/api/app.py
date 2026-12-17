@@ -2,10 +2,10 @@
 
     uv run uvicorn tieout.api.app:app --reload
 
-ACL (ADR 0003): every query filters documents.acl_scope in SQL with the scopes of the
-server-side role. There is no login in stage 4: the role is fixed to `public`; demo
-roles and a signed session value arrive in stage 5. The model never chooses a scope.
-Endpoints are read-only.
+ACL (ADR 0003, ADR 0044): every query filters documents.acl_scope in SQL with the
+scopes of the session role, which comes from a signed cookie (`api/session.py`); no
+login, demo roles only. The model never chooses a scope. Data endpoints are read-only;
+POST /session/role is the role switcher.
 """
 
 from __future__ import annotations
@@ -15,24 +15,20 @@ from datetime import date
 from decimal import Decimal
 from typing import Annotated, Any
 
-from fastapi import Depends, FastAPI, HTTPException
+from fastapi import Depends, FastAPI, HTTPException, Response
 from fastapi.responses import FileResponse
 from pydantic import BaseModel
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from tieout.api import render
+from tieout.api.session import COOKIE, ROLE_SCOPES, Role, Scopes, sign
+from tieout.config import get_settings
 from tieout.db import ChangeRow, ChunkRow, DocumentRow, EntityRow, PageRow, session_factory
 
-ROLE_SCOPES: dict[str, tuple[str, ...]] = {"public": ("public",)}
-SERVER_ROLE = "public"
 BADGES = {"verified": "✓", "unverified": "⚠", "unexplained": "—", "pending": "·"}
 
-app = FastAPI(title="TieOut", version="0.4.0")
-
-
-def scopes() -> tuple[str, ...]:
-    return ROLE_SCOPES[SERVER_ROLE]
+app = FastAPI(title="TieOut", version="0.5.0")
 
 
 def db() -> Iterator[Session]:
@@ -131,10 +127,8 @@ class PageOut(PageRef):
 # --- helpers ----------------------------------------------------------------------------
 
 
-def _visible_doc(s: Session, doc_id: int) -> DocumentRow:
-    d = s.scalar(
-        select(DocumentRow).where(DocumentRow.id == doc_id, DocumentRow.acl_scope.in_(scopes()))
-    )
+def _visible_doc(s: Session, doc_id: int, sc: tuple[str, ...]) -> DocumentRow:
+    d = s.scalar(select(DocumentRow).where(DocumentRow.id == doc_id, DocumentRow.acl_scope.in_(sc)))
     if d is None:
         raise HTTPException(404, "document not found")
     return d
@@ -183,13 +177,15 @@ def _change_counts(s: Session, doc_ids: list[int]) -> dict[int, int]:
     return {r[0]: r[1] for r in rows}
 
 
-def _page_ref(s: Session, page_id: int | None, boxes: list[dict[str, Any]]) -> PageRef | None:
+def _page_ref(
+    s: Session, page_id: int | None, boxes: list[dict[str, Any]], sc: tuple[str, ...]
+) -> PageRef | None:
     if page_id is None:
         return None
     row = s.execute(
         select(PageRow, DocumentRow)
         .join(DocumentRow, DocumentRow.id == PageRow.document_id)
-        .where(PageRow.id == page_id, DocumentRow.acl_scope.in_(scopes()))
+        .where(PageRow.id == page_id, DocumentRow.acl_scope.in_(sc))
     ).first()
     if row is None:
         return None
@@ -209,16 +205,48 @@ def _page_ref(s: Session, page_id: int | None, boxes: list[dict[str, Any]]) -> P
 # --- endpoints --------------------------------------------------------------------------
 
 
+class RoleIn(BaseModel):
+    role: str
+
+
+@app.get("/session")
+def session_info(role: Role) -> dict[str, Any]:
+    return {
+        "role": role,
+        "roles": list(ROLE_SCOPES),
+        "switching": bool(get_settings().session_secret),
+    }
+
+
+@app.post("/session/role")
+def set_role(body: RoleIn, response: Response) -> dict[str, str]:
+    """Role switcher (demo roles, no login; ADR 0044). Sets the signed role cookie."""
+    secret = get_settings().session_secret
+    if body.role not in ROLE_SCOPES:
+        raise HTTPException(422, f"unknown role {body.role!r}")
+    if not secret:
+        raise HTTPException(503, "role switching needs SESSION_SECRET in .env")
+    response.set_cookie(
+        COOKIE,
+        sign(body.role, secret),
+        httponly=True,
+        samesite="lax",
+        secure=get_settings().cookie_secure,
+        max_age=7 * 24 * 3600,
+    )
+    return {"role": body.role}
+
+
 @app.get("/health")
-def health() -> dict[str, str]:
-    return {"status": "ok", "role": SERVER_ROLE}
+def health(role: Role) -> dict[str, str]:
+    return {"status": "ok", "role": role}
 
 
 @app.get("/entities", response_model=list[Entity])
-def entities(s: DB) -> list[Entity]:
+def entities(s: DB, sc: Scopes) -> list[Entity]:
     docs = s.scalars(
         select(DocumentRow)
-        .where(DocumentRow.acl_scope.in_(scopes()), DocumentRow.status == "active")
+        .where(DocumentRow.acl_scope.in_(sc), DocumentRow.status == "active")
         .order_by(DocumentRow.period_end.desc().nulls_last())
     ).all()
     counts = _change_counts(s, [d.id for d in docs])
@@ -247,10 +275,10 @@ def entities(s: DB) -> list[Entity]:
 
 
 @app.get("/entities/{entity_id}/documents", response_model=list[Filing])
-def entity_documents(entity_id: int, s: DB) -> list[Filing]:
+def entity_documents(entity_id: int, s: DB, sc: Scopes) -> list[Filing]:
     docs = s.scalars(
         select(DocumentRow)
-        .where(DocumentRow.entity_id == entity_id, DocumentRow.acl_scope.in_(scopes()))
+        .where(DocumentRow.entity_id == entity_id, DocumentRow.acl_scope.in_(sc))
         .order_by(DocumentRow.period_end.desc().nulls_last())
     ).all()
     if not docs:
@@ -260,8 +288,8 @@ def entity_documents(entity_id: int, s: DB) -> list[Filing]:
 
 
 @app.get("/documents/{doc_id}/changes", response_model=Report)
-def document_changes(doc_id: int, s: DB) -> Report:
-    d = _visible_doc(s, doc_id)
+def document_changes(doc_id: int, s: DB, sc: Scopes) -> Report:
+    d = _visible_doc(s, doc_id, sc)
     rows = s.scalars(
         select(ChangeRow).where(ChangeRow.new_doc_id == d.id).order_by(ChangeRow.id)
     ).all()
@@ -269,7 +297,7 @@ def document_changes(doc_id: int, s: DB) -> Report:
     if rows and rows[0].old_doc_id is not None:
         od = s.scalar(
             select(DocumentRow).where(
-                DocumentRow.id == rows[0].old_doc_id, DocumentRow.acl_scope.in_(scopes())
+                DocumentRow.id == rows[0].old_doc_id, DocumentRow.acl_scope.in_(sc)
             )
         )
         prev = _filing(od) if od else None
@@ -283,32 +311,38 @@ def document_changes(doc_id: int, s: DB) -> Report:
 
 
 @app.get("/changes/{change_id}/evidence", response_model=Evidence)
-def change_evidence(change_id: int, s: DB) -> Evidence:
+def change_evidence(change_id: int, s: DB, sc: Scopes) -> Evidence:
     c = s.get(ChangeRow, change_id)
     if c is None:
         raise HTTPException(404, "change not found")
-    nd = _visible_doc(s, c.new_doc_id)  # ACL: the change is visible only with its filing
+    nd = _visible_doc(s, c.new_doc_id, sc)  # ACL: the change is visible only with its filing
     od = None
     if c.old_doc_id is not None:
         od = s.scalar(
-            select(DocumentRow).where(
-                DocumentRow.id == c.old_doc_id, DocumentRow.acl_scope.in_(scopes())
-            )
+            select(DocumentRow).where(DocumentRow.id == c.old_doc_id, DocumentRow.acl_scope.in_(sc))
         )
     ev = c.evidence or {}
     sides = {}
     for side in ("old", "new"):
         e = ev.get(side) or {}
-        sides[side] = _page_ref(s, e.get("page_id"), e.get("boxes") or [])
+        sides[side] = _page_ref(s, e.get("page_id"), e.get("boxes") or [], sc)
     inv = (c.meta or {}).get("investigator") or {}
     cites = []
     chunk_ids = [x["chunk_id"] for x in (c.citations or []) if x.get("chunk_id")]
     boxes: dict[int, list[dict[str, Any]] | None] = (
-        dict(s.execute(select(ChunkRow.id, ChunkRow.bbox).where(ChunkRow.id.in_(chunk_ids))).all())
+        dict(
+            s.execute(
+                select(ChunkRow.id, ChunkRow.bbox).where(
+                    ChunkRow.id.in_(chunk_ids), ChunkRow.acl_scope.in_(sc)
+                )
+            ).all()
+        )
         if chunk_ids
         else {}
     )
     for x in c.citations or []:
+        if x.get("chunk_id") and int(x["chunk_id"]) not in boxes:
+            continue  # cited chunk outside the role's scopes (or gone): not shown
         cites.append(
             CitationOut(
                 id=x["id"],
@@ -356,11 +390,11 @@ def change_evidence(change_id: int, s: DB) -> Evidence:
     )
 
 
-def _visible_page(s: Session, page_id: int) -> tuple[PageRow, DocumentRow]:
+def _visible_page(s: Session, page_id: int, sc: tuple[str, ...]) -> tuple[PageRow, DocumentRow]:
     row = s.execute(
         select(PageRow, DocumentRow)
         .join(DocumentRow, DocumentRow.id == PageRow.document_id)
-        .where(PageRow.id == page_id, DocumentRow.acl_scope.in_(scopes()))
+        .where(PageRow.id == page_id, DocumentRow.acl_scope.in_(sc))
     ).first()
     if row is None:
         raise HTTPException(404, "page not found")
@@ -368,9 +402,9 @@ def _visible_page(s: Session, page_id: int) -> tuple[PageRow, DocumentRow]:
 
 
 @app.get("/pages/{page_id}", response_model=PageOut)
-def page(page_id: int, s: DB, chunk_id: int | None = None) -> PageOut:
+def page(page_id: int, s: DB, sc: Scopes, chunk_id: int | None = None) -> PageOut:
     """Page metadata + image URL; with `chunk_id`, that chunk's highlight boxes."""
-    p, d = _visible_page(s, page_id)
+    p, d = _visible_page(s, page_id, sc)
     boxes: list[dict[str, Any]] = []
     if chunk_id is not None:
         bb = s.scalar(
@@ -391,8 +425,8 @@ def page(page_id: int, s: DB, chunk_id: int | None = None) -> PageOut:
 
 
 @app.get("/pages/{page_id}/image")
-def page_image(page_id: int, s: DB) -> FileResponse:
-    p, d = _visible_page(s, page_id)
+def page_image(page_id: int, s: DB, sc: Scopes) -> FileResponse:
+    p, d = _visible_page(s, page_id, sc)
     try:
         path = render.render_page(d.title, d.raw_hash, p.page_no)
     except (FileNotFoundError, ValueError) as e:

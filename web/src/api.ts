@@ -102,7 +102,25 @@ async function get<T>(path: string): Promise<T> {
   return (await r.json()) as T;
 }
 
+export interface SessionInfo {
+  role: string;
+  roles: string[];
+  switching: boolean;
+}
+
+async function setRole(role: string): Promise<{ role: string }> {
+  const r = await fetch("/api/session/role", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ role }),
+  });
+  if (!r.ok) throw new Error(`${r.status} ${r.statusText} switching role`);
+  return (await r.json()) as { role: string };
+}
+
 export const api = {
+  session: () => get<SessionInfo>("/session"),
+  setRole,
   entities: () => get<Entity[]>("/entities"),
   documents: (entityId: number) => get<Filing[]>(`/entities/${entityId}/documents`),
   report: (docId: number) => get<Report>(`/documents/${docId}/changes`),

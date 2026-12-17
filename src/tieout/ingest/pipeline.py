@@ -262,6 +262,7 @@ def ingest_document(
     company: str,
     parse_if_missing: bool = False,
     meta: dict[str, Any] | None = None,
+    acl_scope: str = "public",
 ) -> DocResult:
     res = DocResult(doc_name, "ingested")
     if not parse.is_cached(raw_hash):
@@ -298,7 +299,7 @@ def ingest_document(
             entity_id=ent.id,
             title=doc_name,
             raw_hash=raw_hash,
-            acl_scope="public",
+            acl_scope=acl_scope,
             status="active",
             retrieved_at=retrieved_at,
             **meta,

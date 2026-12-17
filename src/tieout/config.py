@@ -27,7 +27,10 @@ class Settings(BaseSettings):
     # Automatic change reports for new filings: paid parts stay off until approved.
     report_explain: str = "none"  # none | plain | agent
     report_risk: bool = False  # risk-factor lines (embeddings + Haiku classification)
-    default_index_version: str = "struct-v1"  # used when no index version is active
+    default_index_version: str = "struct-v1"
+    # ADR 0044: signs the demo role cookie; unset → public role only.
+    session_secret: str | None = None
+    cookie_secure: bool = False  # True behind HTTPS  # used when no index version is active
 
     generation_model: str = "claude-haiku-5-5"
     judge_model: str = "claude-sonnet-5-5"

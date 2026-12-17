@@ -179,14 +179,14 @@ Status: in progress (branch `stage-5-production`, cut from stage 4; ADR 0040)
   - [x] eval against the new version (dev retrieval-only gate; a real gate run is a small paid run, not run yet)
   - [x] active pointer switch
   - [x] rollback
-- [ ] ACL roles:
-  - [ ] public, analyst and internal roles
-  - [ ] signed session value
-  - [ ] role switcher
-  - [ ] SYNTHETIC internal docs
+- [x] ACL roles (ADR 0044; `api/session.py`):
+  - [x] public, analyst and internal roles (nested scopes)
+  - [x] signed session value (HMAC cookie, SESSION_SECRET in .env)
+  - [x] role switcher (`POST /session/role`, header select in the web UI)
+  - [x] SYNTHETIC internal docs (6 in `evals/acl/`, analyst + internal, with canaries; awaiting user review)
 - [ ] Red-team set:
   - [ ] direct, hidden and multilingual injection docs
-  - [ ] leak probes per role
+  - [x] leak probes per role, retrieval level (`evals/leak.py`: 69 probes, 0 leaks, control recall 1.0); answer-level probes come with the red-team run
   - [ ] attack success rate with each defense on and off
 - [ ] Advice guardrail, rate limits, max input length, per-request token budget.
 - [ ] Cache:
@@ -260,6 +260,7 @@ Status: not started
 
 ## Session log
 <!-- newest first: YYYY-MM-DD — what was done — result/metric -->
+- 2026-12-16 — ACL roles end to end (ADR 0044): `api/session.py` (HMAC-signed role cookie; missing/forged/unsigned → public; switching needs SESSION_SECRET, added to .env); every API endpoint takes the session scopes (citation boxes filtered too); `RagPipeline(acl_scopes=…)` passes them to dense/FTS/BM25 (default public, so evals are unchanged); `ingest_document(acl_scope=…)`. 6 SYNTHETIC analyst/internal notes (`evals/acl/`, canaries, for user review) seeded into struct-v1. Leak eval `evals/leak.py` ($0, retrieval level: own-embedding dense + canary FTS per role, positive control on distinctive probes): 69 probes, **0 leaks**, control recall 1.0; logged. Negative test: a broken pre-filter is caught. Web role switcher. API smoke test via cookie on :8012 (8011 now taken by another project). Note: the restricted chunks are in struct-v1, so BM25 corpus statistics for the eval-only hybrid_bm25 row shift slightly if it is rerun.
 - 2026-12-16 — Index versions (`index/versions.py` + CLI build/gate/activate/rollback/show): build indexes every active document into a new version with embedding reuse; gate compares dev page R@5 (retrieval-only, ADR 0030) of candidate vs active and refuses a drop > margin (default 0.02); activate flips the pointer in one UPDATE (always exactly one active; refuses an empty or unknown version); rollback = activate the previous one. struct-v1 set active in the local DB. No gate run yet (small paid run). 265 tests pass.
 - 2026-12-16 — Deletion (`ops/delete.py`): one transaction removes chunks/vectors, pages, change lines on either side, cache entries that used the document, and the row; facts are unlinked (kept); deleting an amendment re-activates its original, deleting an original clears amendment links; tombstone with counts; derived files removed after commit, raw kept. Also: evidence-page renders fall back to the derived PDF of a live HTML filing (`api/render.py`). 2 DB tests. 263 tests pass.
 - 2026-12-16 — Amendments (`changes/amend.py`): a 10-K/A or 10-Q/A supersedes the original of the same entity, base form and period end (status superseded + supersedes_doc_id); the amendment's report and every report that used the original as its base are re-enqueued (dedupe per amendment). DB tests: FY2024 now compares against the 10-K/A; idempotent; no-op without an original. Partial-amendment risk raised as OPEN_QUESTIONS #36. 261 tests pass.
