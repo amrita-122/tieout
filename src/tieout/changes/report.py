@@ -239,6 +239,26 @@ def write_rows(s: Session, new_doc_id: int, rows: list[ChangeRow]) -> int:
     return len(rows)
 
 
+def report_for_doc(
+    s: Session, doc_id: int, cfg: ReportConfig, deps: RiskDeps | None
+) -> list[ChangeRow] | None:
+    """Build and store the change report of one filing (the `build_report` job).
+    None when it has no consecutive comparable filing (ADR 0035); the caller commits."""
+    from tieout.changes.comparable import is_consecutive, previous_comparable
+
+    doc = s.get(DocumentRow, doc_id)
+    if doc is None or doc.status != "active":
+        return None
+    filings = load_filings(s, doc.entity_id)
+    new = next(f for f in filings if f.id == doc_id)
+    old = previous_comparable(new, filings)
+    if old is None or not is_consecutive(new, old):
+        return None
+    rows = build_pair(s, new, old, cfg, deps)
+    write_rows(s, doc_id, rows)
+    return rows
+
+
 def explain_rows(
     rows: list[ChangeRow], cfg_path: str, mode: str, meter: Any, workers: int = 6
 ) -> dict[str, int]:

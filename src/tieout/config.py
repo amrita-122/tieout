@@ -24,6 +24,10 @@ class Settings(BaseSettings):
     # reads submissions JSON from edgar_fixture_dir (CIK##########.json files).
     edgar_live: bool = False
     edgar_fixture_dir: str | None = None
+    # Automatic change reports for new filings: paid parts stay off until approved.
+    report_explain: str = "none"  # none | plain | agent
+    report_risk: bool = False  # risk-factor lines (embeddings + Haiku classification)
+    default_index_version: str = "struct-v1"  # used when no index version is active
 
     generation_model: str = "claude-haiku-5-5"
     judge_model: str = "claude-sonnet-5-5"

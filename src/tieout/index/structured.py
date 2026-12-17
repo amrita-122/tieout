@@ -22,7 +22,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from tieout.db import ChunkRow, DocumentRow, EntityRow, PageRow, session_factory
-from tieout.index.embeddings import Embedder, encoding
+from tieout.index.embeddings import Embedder, EmbedderLike, encoding
 from tieout.index.naive import ensure_index_version, sha256_text
 from tieout.ingest.pipeline import load_units
 from tieout.ingest.tables import Table, split_table
@@ -221,7 +221,7 @@ def index_document(
     raw_hash: str,
     version: str,
     cfg: ChunkingConfig,
-    embedder: Embedder,
+    embedder: EmbedderLike,
     meter: CostMeter | None,
 ) -> tuple[int, int]:
     doc = s.scalar(select(DocumentRow).where(DocumentRow.raw_hash == raw_hash))

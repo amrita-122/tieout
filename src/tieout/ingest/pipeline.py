@@ -261,6 +261,7 @@ def ingest_document(
     retrieved_at: datetime | None,
     company: str,
     parse_if_missing: bool = False,
+    meta: dict[str, Any] | None = None,
 ) -> DocResult:
     res = DocResult(doc_name, "ingested")
     if not parse.is_cached(raw_hash):
@@ -284,7 +285,8 @@ def ingest_document(
     }
 
     # Document row: skip-on-same-hash, then fill metadata where it differs.
-    meta = doc_metadata(doc_name, info)
+    # Live filings pass their metadata (from the EDGAR feed); FinanceBench derives it.
+    meta = meta if meta is not None else doc_metadata(doc_name, info)
     doc = existing_document(s, raw_hash)
     if doc is None:
         ent = s.scalar(select(EntityRow).where(EntityRow.name == company))
