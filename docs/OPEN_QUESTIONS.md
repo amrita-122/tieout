@@ -5,6 +5,9 @@ Format: the problem, the options, Claude's recommendation, the stage where it bl
 
 ## Open
 
+- **#36. Partial amendments (stage 5; affects retrieval once live filings flow in).** BRIEF: "an amendment replaces its original". Implemented exactly that (`changes/amend.py`). But many 10-K/As only add Part III (executive pay, governance), or fix one exhibit. Superseding the full 10-K with one of those removes its MD&A and financial statements from retrieval and reports.
+  - *Option A (recommended):* supersede only when the amendment is complete, judged by a rule such as page count ≥ 50% of the original's, or containing Items 7 and 8. A partial amendment stays active next to its original and is never used as a comparison base.
+  - *Option B:* keep BRIEF's rule as is.
 - **#35. Langfuse self-hosting is heavy (stage 5; blocks the Langfuse Compose services only).** The current self-hosting docs (checked 2026-12-16) list 7 services (web, worker, AI gateway, ClickHouse, MinIO, Redis, Postgres) and ask for at least 4 cores, 16 GiB RAM and 100 GiB disk. ADR 0042 assumed a lighter footprint.
   - *Option A (recommended):* put Langfuse in an opt-in Compose profile (`docker compose --profile observability up`), never started by default. The tracing code is a no-op when `LANGFUSE_*` is unset, so the app, tests and CI don't need it.
   - *Option B:* Langfuse Cloud free tier. Nothing to run locally, but it is outward-facing: prompts and filing excerpts go to a third party.

@@ -52,6 +52,8 @@ class LiveResult:
     chunks_added: int = 0
     embedded: int = 0
     report_job: int | None = None
+    superseded: int | None = None  # original replaced by this amendment
+    rerun_reports: list[int] = field(default_factory=list)
     blocked_urls: int = 0
     steps: list[str] = field(default_factory=list)
 
@@ -152,6 +154,15 @@ def ingest_filing(
         .values(document_id=doc.id)
     )
     s.commit()
+
+    # amendment: supersede the original; its dependent reports are rebuilt
+    if form.endswith("/A"):
+        from tieout.changes.amend import apply_amendment
+
+        am = apply_amendment(s, doc)
+        s.commit()
+        res.superseded, res.rerun_reports = am.original_id, am.rerun_reports
+        res.steps.append(f"amends {am.original_id}; reports to rerun {am.rerun_reports}")
 
     # 5. index into the live version (skips if already indexed)
     version = active_version(s)

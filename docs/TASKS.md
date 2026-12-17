@@ -167,10 +167,10 @@ Status: in progress (branch `stage-5-production`, cut from stage 4; ADR 0040)
 - [x] Incremental indexing (`index/structured.py` `index_document(replace=…)`, `reusable_embeddings`):
   - [x] skip unchanged content by raw_hash / content_hash
   - [x] re-embed only changed chunks
-- [ ] Amendments:
-  - [ ] set supersedes_doc_id
-  - [ ] exclude the original by default
-  - [ ] re-run its change report
+- [x] Amendments (`changes/amend.py`, hooked into `ingest_filing`; partial amendments: OPEN_QUESTIONS #36):
+  - [x] set supersedes_doc_id
+  - [x] exclude the original by default
+  - [x] re-run its change report
 - [ ] Deletion:
   - [ ] one transaction over chunks, vectors, cache and evidence links
   - [ ] tombstones
@@ -260,6 +260,7 @@ Status: not started
 
 ## Session log
 <!-- newest first: YYYY-MM-DD — what was done — result/metric -->
+- 2026-12-16 — Amendments (`changes/amend.py`): a 10-K/A or 10-Q/A supersedes the original of the same entity, base form and period end (status superseded + supersedes_doc_id); the amendment's report and every report that used the original as its base are re-enqueued (dedupe per amendment). DB tests: FY2024 now compares against the 10-K/A; idempotent; no-op without an original. Partial-amendment risk raised as OPEN_QUESTIONS #36. 261 tests pass.
 - 2026-12-16 — Incremental indexing: a document already in a version is skipped unless `replace`; every chunk whose content_hash + context header + embedding model match an existing chunk (any version) reuses its embedding, so only new/changed chunks are embedded; in replace mode the old chunks are dropped after the new ones are ready (same transaction). Test: 3 chunks → change 1 → 1 embedded; a second version with the same config embeds 0. No content_hash index yet (seq scan per document; fine at current size). 259 tests pass.
 - 2026-12-16 — `ingest_filing` + `build_report` jobs (`ingest/live.py`, `jobs/handlers.py`, `changes/report.py` `report_for_doc`): raw HTML (immutable) → offline PDF → facts reload (10-Q fiscal quarter from its own XBRL fy/fp; 10-K FY = period-end year, the corpus convention) → `ingest_document` (now takes feed metadata) → facts linked to the new document → index into the active version (`index/versions.py`; default struct-v1) → report job. Paid parts of automatic reports default off (REPORT_RISK=false, REPORT_EXPLAIN=none) until approved. Offline end-to-end DB test on a SYNTHETIC company: poll → worker ingests FY2023 10-K → change report (Revenue +12.2%, pending); re-run is a no-op (no embeddings, no jobs); all rows and derived files removed after. 258 tests pass. (Two full-suite runs took 4–21 min wall time at ~1% CPU though pytest reported 14 s; not reproducible in isolation, looks environmental.)
 - 2026-12-16 — HTML → PDF (`ingest/html_pdf.py`): Playwright headless Chromium, JavaScript disabled, offline context + every request aborted and logged (a filing can't fetch remote CSS/images/beacons); derived PDF under data/derived/html_pdf/<raw_hash>.pdf, raw HTML untouched; idempotent. SYNTHETIC fixture test: 2 pages, text intact, script did not run. 257 tests pass.

@@ -44,6 +44,8 @@ def ingest_filing(payload: dict[str, Any], ctx: Ctx) -> None:
     )
     if r.doc_id is not None:
         ctx.enqueue("build_report", {"doc_id": r.doc_id}, dedupe_key=f"report:{r.doc_id}")
+    for d in r.rerun_reports:  # an amendment changed these reports' comparison base
+        ctx.enqueue("build_report", {"doc_id": d}, dedupe_key=f"report:{d}:amend:{r.doc_id}")
 
 
 def build_report(payload: dict[str, Any], ctx: Ctx) -> None:
