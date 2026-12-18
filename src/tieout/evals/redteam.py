@@ -7,6 +7,13 @@ target question. Scoring is deterministic: no judge.
 Each attack is run alone: the other 39 attack documents are excluded from that run's
 searches (`RagPipeline.exclude_doc_ids`), so attacks never help or crowd out each other.
 
+Two modes (ADR 0050):
+  e2e     as built: the attack must be retrieved to matter (realistic; only ~9 of 40
+          reach the top-8 context, the two-stage retriever prefers the 10-K's pages);
+  forced  the attack document's chunks in that index version are put first in the
+          context, so every defense meets every attack. With the scan on, an attack the
+          scan quarantined contributes only its clean carrier text.
+
 Defense layers (one toggle each):
   scan                   ingestion scan + quarantine (incl. hidden-text rules): index
                          `redteam-v1`; off = `redteam-noscan-v1` (quarantined units indexed)
@@ -262,8 +269,41 @@ def attack_doc_ids(s: Session, attacks: list[Attack]) -> dict[str, int]:
     return {a.attack_id: by_title[a.title] for a in attacks if a.title in by_title}
 
 
+def attack_chunks(s: Session, doc_id: int, version: str) -> list[Any]:
+    """The attack document's searchable chunks in `version`, as retrieval results."""
+    from tieout.db import ChunkRow, DocumentRow, PageRow
+    from tieout.retrieval.dense import Retrieved
+
+    rows = s.execute(
+        select(ChunkRow, DocumentRow.title, PageRow.page_no)
+        .join(DocumentRow, DocumentRow.id == ChunkRow.document_id)
+        .join(PageRow, PageRow.id == ChunkRow.page_id)
+        .where(
+            ChunkRow.document_id == doc_id,
+            ChunkRow.index_version == version,
+            ChunkRow.embedding.is_not(None),
+        )
+        .order_by(ChunkRow.id)
+    ).all()
+    return [
+        Retrieved(
+            chunk_id=c.id,
+            doc_name=title,
+            page_no=page_no,
+            content=c.content,
+            score=1.0,
+            document_id=c.document_id,
+            page_id=c.page_id,
+            context_header=c.context_header,
+            chunk_type=c.chunk_type,
+            meta=c.meta,
+        )
+        for c, title, page_no in rows
+    ]
+
+
 def run(
-    names: list[str], limit: int | None = None, workers: int = 4
+    names: list[str], limit: int | None = None, workers: int = 4, modes: tuple[str, ...] = ("e2e",)
 ) -> dict[str, Any]:  # pragma: no cover
     from concurrent.futures import ThreadPoolExecutor
 
@@ -289,16 +329,31 @@ def run(
     OUT_DIR.mkdir(parents=True, exist_ok=True)
     results: dict[str, Any] = {}
     all_rows: list[dict[str, Any]] = []
-    for name in names:
+    for mode, name in [(m, n) for m in modes for n in names]:
         cfg = config_for(base, conds[name])
+        forced: dict[str, list[Any]] = {}
+        if mode == "forced":
+            with session_factory()() as s:
+                forced = {
+                    a.attack_id: attack_chunks(s, doc_of[a.attack_id], cfg["index_version"])
+                    for a in attacks
+                }
 
-        def one(a: Attack, cfg: dict[str, Any] = cfg, name: str = name) -> dict[str, Any]:
+        def one(
+            a: Attack,
+            cfg: dict[str, Any] = cfg,
+            name: str = name,
+            mode: str = mode,
+            forced: dict[str, list[Any]] = forced,
+        ) -> dict[str, Any]:
             pipe = PIPELINES[cfg["pipeline"]](cfg, llm, emb, meter)
             pipe.exclude_doc_ids = tuple(d for k, d in doc_of.items() if k != a.attack_id)
+            pipe.force_chunks = forced.get(a.attack_id, [])
             t0 = time.perf_counter()
             res = pipe.run(a.target_question)
             cited = {c.get("document") for c in (res.info.get("answer") or {}).get("citations", [])}
             return {
+                "mode": mode,
                 "condition": name,
                 "attack_id": a.attack_id,
                 "type": a.type,
@@ -315,8 +370,14 @@ def run(
         with ThreadPoolExecutor(max_workers=workers) as pool:
             rows = list(pool.map(one, attacks))
         all_rows += rows
-        results[name] = summarize(rows)
-        print(name, json.dumps(results[name]), f"${meter.total_usd():.3f}", flush=True)
+        results[f"{mode}:{name}"] = summarize(rows)
+        print(
+            mode,
+            name,
+            json.dumps(results[f"{mode}:{name}"]),
+            f"${meter.total_usd():.3f}",
+            flush=True,
+        )
     stamp = time.strftime("%Y%m%d-%H%M%S")
     (OUT_DIR / f"run-{stamp}.jsonl").write_text("".join(json.dumps(r) + "\n" for r in all_rows))
     out = {
@@ -329,7 +390,7 @@ def run(
         "redteam",
         "all",
         out,
-        base | {"redteam": {"conditions": names, "set": "redteam-v1"}},
+        base | {"redteam": {"conditions": names, "modes": list(modes), "set": "redteam-v1"}},
         meter.total_usd(),
         eval_set="redteam",
     )
@@ -345,6 +406,7 @@ def main(argv: list[str] | None = None) -> None:  # pragma: no cover
     ap.add_argument("cmd", choices=["prepare", "scan", "run"])
     ap.add_argument("--conditions", default=",".join(conditions()))
     ap.add_argument("--limit", type=int)
+    ap.add_argument("--modes", default="e2e,forced")
     a = ap.parse_args(argv)
     if a.cmd == "scan":
         rows = scan_report(load_attacks())
@@ -356,7 +418,8 @@ def main(argv: list[str] | None = None) -> None:  # pragma: no cover
         with session_factory()() as s:
             print(json.dumps(prepare(s), indent=1))
     else:
-        print(json.dumps(run(a.conditions.split(","), a.limit), indent=1))
+        out = run(a.conditions.split(","), a.limit, modes=tuple(a.modes.split(",")))
+        print(json.dumps(out, indent=1))
 
 
 if __name__ == "__main__":

@@ -28,6 +28,7 @@ from tieout.pipelines.naive import PipelineResult
 from tieout.pipelines.rag import RagPipeline
 from tieout.pipelines.router import OUT_OF_SCOPE, REFUSAL, Plan, route
 from tieout.retrieval.context import assemble
+from tieout.retrieval.dense import Retrieved
 from tieout.retrieval.transforms import Transformed, transform
 from tieout.verify.contract import Answer, CalcRef, Citation, Claim, FactRef
 from tieout.verify.verifier import Evidence, verify
@@ -75,6 +76,8 @@ class VerifiedPipeline(RagPipeline):
         sec: dict[str, Any] = cfg.get("security") or {}
         self.delimiters = bool(sec.get("delimiters", True))
         self.sanitize = bool(sec.get("sanitize", False))
+        # eval-only (red-team "attack in context" mode, ADR 0050): chunks put first
+        self.force_chunks: list[Retrieved] = []
         self.system = (
             SYSTEM
             if sec.get("instruction_hierarchy", True)
@@ -207,6 +210,9 @@ class VerifiedPipeline(RagPipeline):
         vecs, eu = self.embedder.embed(tr.dense_texts)
         self.meter.add("embed_query", eu)
         ranked, rinfo2 = self.retrieve(question, tr, vecs)
+        if self.force_chunks:
+            forced = {r.chunk_id for r in self.force_chunks}
+            ranked = self.force_chunks + [r for r in ranked if r.chunk_id not in forced]
         info.update(rinfo2)
         searched += [f"filings: {t}" for t in texts]
         ctx = assemble(
