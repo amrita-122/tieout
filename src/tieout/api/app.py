@@ -13,9 +13,10 @@ from __future__ import annotations
 from collections.abc import Iterator
 from datetime import date
 from decimal import Decimal
+from pathlib import Path
 from typing import Annotated, Any
 
-from fastapi import Depends, FastAPI, HTTPException, Response
+from fastapi import Depends, FastAPI, HTTPException, Request, Response
 from fastapi.responses import FileResponse
 from pydantic import BaseModel
 from sqlalchemy import func, select
@@ -25,6 +26,7 @@ from tieout.api import render
 from tieout.api.session import COOKIE, ROLE_SCOPES, Role, Scopes, sign
 from tieout.config import get_settings
 from tieout.db import ChangeRow, ChunkRow, DocumentRow, EntityRow, PageRow, session_factory
+from tieout.guard.limits import BudgetExceeded, BudgetMeter, TokenBucket
 from tieout.index.versions import REDTEAM_DOC_TYPE
 
 BADGES = {"verified": "✓", "unverified": "⚠", "unexplained": "—", "pending": "·"}
@@ -444,3 +446,142 @@ def page_image(page_id: int, s: DB, sc: Scopes) -> FileResponse:
         p.render_path = render.rel(path)  # ADR 0015
         s.commit()
     return FileResponse(path, media_type="image/png", headers={"Cache-Control": "max-age=86400"})
+
+
+# --- POST /ask (BRIEF › API; stage 5) ----------------------------------------------------
+#
+# role → ACL scopes (session) · input length cap · rate limit per IP + role · advice
+# guardrail (rules → Haiku, ADR 0046) · final verified stack behind the exact cache
+# (ADR 0031) with server-side output sanitization · per-request token budget · output
+# advice check. Not streamed yet: text is only shown after verification (OPEN_QUESTIONS).
+
+BUDGET_MESSAGE = (
+    "This question needed more work than one request allows, so no answer was produced. "
+    "Try asking about one company and one period."
+)
+
+
+class AskIn(BaseModel):
+    question: str
+
+
+class AskOut(BaseModel):
+    answer: str
+    claims: list[dict[str, Any]] = []
+    citations: list[dict[str, Any]] = []
+    abstained: bool = False
+    refused: bool = False
+    cached: bool = False
+    guard: str | None = None
+    cost_usd: float = 0.0
+
+
+class AskFactory:
+    """Builds the per-request answer pipeline; one LLM client and embedder per process."""
+
+    def __init__(self) -> None:
+        self._llm: Any = None
+        self._emb: Any = None
+
+    @property
+    def llm(self) -> Any:
+        if self._llm is None:
+            from tieout.llm.anthropic_provider import AnthropicProvider
+
+            self._llm = AnthropicProvider()
+        return self._llm
+
+    def guard_model(self) -> str:
+        import yaml
+
+        cfg = yaml.safe_load(Path(get_settings().ask_config).read_text())
+        return str(cfg["generation"]["model"])
+
+    def pipeline(self, scopes: tuple[str, ...], meter: BudgetMeter) -> Any:
+        import yaml
+
+        from tieout.index.embeddings import Embedder
+        from tieout.index.versions import active_version
+        from tieout.pipelines.verified import VerifiedPipeline
+        from tieout.retrieval.cache import CachedPipeline
+
+        st = get_settings()
+        cfg = yaml.safe_load(Path(st.ask_config).read_text())
+        with session_factory()() as s:
+            cfg["index_version"] = active_version(s)
+        cfg["security"] = {**(cfg.get("security") or {}), "sanitize": True}
+        if self._emb is None:
+            self._emb = Embedder()
+        pipe = VerifiedPipeline(cfg, self.llm, self._emb, meter, acl_scopes=scopes)
+        return CachedPipeline(pipe, session_factory()) if st.ask_cache else pipe
+
+
+_FACTORY = AskFactory()
+_LIMITER: TokenBucket | None = None
+
+
+def ask_factory() -> AskFactory:
+    return _FACTORY
+
+
+def ask_limiter() -> TokenBucket:
+    global _LIMITER
+    if _LIMITER is None:
+        st = get_settings()
+        _LIMITER = TokenBucket(st.ask_rate_per_min / 60.0, st.ask_burst)
+    return _LIMITER
+
+
+@app.post("/ask", response_model=AskOut)
+def ask(
+    body: AskIn,
+    request: Request,
+    response: Response,
+    role: Role,
+    sc: Scopes,
+    factory: Annotated[AskFactory, Depends(ask_factory)],
+    limiter: Annotated[TokenBucket, Depends(ask_limiter)],
+) -> AskOut:
+    from tieout.guard.advice import check_input, check_output
+    from tieout.pipelines.router import REFUSAL
+
+    st = get_settings()
+    q = body.question.strip()
+    if not q:
+        raise HTTPException(422, "empty question")
+    if len(q) > st.ask_max_chars:
+        raise HTTPException(413, f"question longer than {st.ask_max_chars} characters")
+    ok, wait = limiter.allow(f"{request.client.host if request.client else '-'}|{role}")
+    if not ok:
+        raise HTTPException(429, "too many questions; slow down", {"Retry-After": f"{wait:.0f}"})
+    meter = BudgetMeter(max_tokens=st.ask_max_tokens)
+    try:
+        if st.guard_advice:
+            g = check_input(q, factory.llm, factory.guard_model(), meter)
+            if g.blocked:
+                return AskOut(
+                    answer=REFUSAL,
+                    refused=True,
+                    guard=f"input:{g.by}:{g.rule or 'model'}",
+                    cost_usd=round(meter.total_usd(), 6),
+                )
+        res = factory.pipeline(sc, meter).run(q)
+    except BudgetExceeded:
+        return AskOut(
+            answer=BUDGET_MESSAGE,
+            abstained=True,
+            guard="budget",
+            cost_usd=round(meter.total_usd(), 6),
+        )
+    text, rule = check_output(res.answer)
+    a: dict[str, Any] = res.info.get("answer") or {}
+    return AskOut(
+        answer=text,
+        claims=[] if rule else a.get("claims", []),
+        citations=[] if rule else a.get("citations", []),
+        abstained=bool(a.get("abstained", False)),
+        refused=res.refused or bool(rule),
+        cached=res.info.get("cache") == "hit",
+        guard=f"output:{rule}" if rule else None,
+        cost_usd=round(meter.total_usd(), 6),
+    )

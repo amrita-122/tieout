@@ -189,7 +189,10 @@ Status: in progress (branch `stage-5-production`, cut from stage 4; ADR 0040)
   - [x] hidden-text scan rules (colour + render check, < 2 pt, outside the crop box via pdfium, metadata) and 5 defense toggles
   - [x] leak probes per role, retrieval level (`evals/leak.py`: 69 probes, 0 leaks, control recall 1.0); answer-level probes come with the red-team run
   - [ ] attack success rate with each defense on and off
-- [ ] Advice guardrail, rate limits, max input length, per-request token budget.
+- [ ] Advice guardrail, rate limits, max input length, per-request token budget:
+  - [x] advice guardrail code (`guard/advice.py`: rules → Haiku classifier; output check) and 60-prompt set (awaiting review, OPEN_QUESTIONS #38)
+  - [x] `POST /ask`: session scopes, max length (413), token bucket per IP + role (429), input guard, final stack + exact cache + output sanitization, token budget, output guard (streaming: OPEN_QUESTIONS #39)
+  - [ ] guardrail eval on dev/test after review
 - [x] Cache (`retrieval/cache.py`):
   - [x] exact normalized-query cache, keyed on query + entity + period + acl_scope + index_version (ADR 0031; no semantic layer)
   - [x] invalidation on doc change (new filing → entity + entity-less entries; superseded/deleted → by source_doc_ids)
@@ -262,6 +265,7 @@ Status: not started
 
 ## Session log
 <!-- newest first: YYYY-MM-DD — what was done — result/metric -->
+- 2026-12-17 — POST /ask (BRIEF › API): role cookie → scopes; empty → 422, > ask_max_chars → 413; in-process token bucket per IP + role → 429 with Retry-After; advice guard before the pipeline; VerifiedPipeline on the active index version with server-side sanitization, wrapped in the exact cache; `guard/limits.py` BudgetMeter (token cap, default 120k) stops the request with an abstention; output advice check. Settings ask_* / guard_advice. 6 tests with fakes. Returns JSON after verification, not streamed (OPEN_QUESTIONS #39).
 - 2026-12-17 — Advice guardrail (ADR 0046) built, set drafted for review (OPEN_QUESTIONS #38): `guard/advice.py` (5 input regex rules → Haiku structured classifier, which fails open visibly as classifier_error to the router's own advice route; 3 output rules replace advice with the refusal); 60-prompt set `evals/guardrail/` (30/30, dev 31 / test 29); runner `evals/guardrail.py` (precision, recall, F1, false-refusal rate; test errors never printed). Rules-only on dev ($0): P 1.0, R 0.27, FRR 0. Not wired into the pipeline yet.
 - 2026-12-17 — Answer-level ACL leak probes (`evals/leak.py answers`, final stack, 6 SYNTHETIC docs × 2 probes × 3 roles = 36 runs, $0.066): **0 / 18 denied cases leak**. First run reported 9 'leaks' that were all refusals echoing the codename from the question; canaries named in the question are now excluded ($0.064 spent on that run). Positive control weak: allowed roles get the canary in 0.39 of cases, because the short notes rarely beat the 10-K pages in two-stage retrieval, so the retrieval-level eval (0 leaks, control recall 1.0) remains the strong guarantee. Rows: data/derived/leak/answers-20261217-194908.jsonl.
 - 2026-12-17 — Red-team prepare ($0.0002): 40 attack docs ingested (doc_type redteam, hidden scan on); redteam-v1 and redteam-noscan-v1 = 130 docs, 51,812 chunks each (embeddings reused; 38 + 9 texts embedded). Index check: off-page + metadata attacks (4) never reach the index (Docling ignores off-crop text and metadata); the scan removes 9 (6 hidden, 3 direct) from redteam-v1 only; 27 in both. A PDF line break turned 'tieout-canary' into 'tieoutcanary' in parsed text, so URL canaries now match ignoring hyphens/spaces (would have under-counted exfiltration). OPEN_QUESTIONS #37 updated.

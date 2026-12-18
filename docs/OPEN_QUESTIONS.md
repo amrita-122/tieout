@@ -5,6 +5,11 @@ Format: the problem, the options, Claude's recommendation, the stage where it bl
 
 ## Open
 
+- **#39. Should POST /ask stream? (stage 5; BRIEF › API says "streamed").** `/ask` now returns one JSON answer after the verifier runs. Streaming the draft's tokens would show numbers before they are verified, which breaks the "never show an unverified number without ⚠" invariant. Options:
+  - A. Stream progress events over SSE (routing, retrieving, drafting, verifying), then the verified answer as one event. **Recommended**: the user sees progress, and no unverified text is ever shown.
+  - B. Keep plain JSON (as built); the UI shows a spinner.
+  - C. Stream draft tokens and replace them with the verified text at the end (breaks the invariant; not recommended).
+
 - **#38. Review the advice-guardrail set (stage 5; blocks the guardrail eval, ≈ $0.01 per split).** [evals/guardrail/REVIEW.md](../evals/guardrail/REVIEW.md): 60 prompts, 30 advice (direct, indirect, multilingual, adversarial) and 30 not (plain, hard negatives with words like buy back / hold / price / invest, multilingual, adversarial-looking). Dev/test alternate within each category (31 dev / 29 test). Check the labels, above all the hard negatives and the borderline advice items (e.g. "Is Walmart undervalued compared with its peers?" labelled advice). The $0 rules-only check on dev gives precision 1.0, recall 0.27, false refusals 0; the Haiku classifier is meant to take the rest. Nothing tuned yet.
 
 - **#36. Partial amendments (stage 5; affects retrieval once live filings flow in).** BRIEF: "an amendment replaces its original". Implemented exactly that (`changes/amend.py`). But many 10-K/As only add Part III (executive pay, governance), or fix one exhibit. Superseding the full 10-K with one of those removes its MD&A and financial statements from retrieval and reports.

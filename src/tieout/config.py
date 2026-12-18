@@ -30,7 +30,15 @@ class Settings(BaseSettings):
     default_index_version: str = "struct-v1"
     # ADR 0044: signs the demo role cookie; unset → public role only.
     session_secret: str | None = None
-    cookie_secure: bool = False  # True behind HTTPS  # used when no index version is active
+    cookie_secure: bool = False  # True behind HTTPS
+    # POST /ask limits (BRIEF › Security; ADR 0046 guardrail)
+    ask_config: str = "configs/facts_verifier_final.yaml"
+    ask_max_chars: int = 1000
+    ask_rate_per_min: float = 10.0
+    ask_burst: int = 5
+    ask_max_tokens: int = 120_000
+    guard_advice: bool = True
+    ask_cache: bool = True  # used when no index version is active
 
     generation_model: str = "claude-haiku-5-5"
     judge_model: str = "claude-sonnet-5-5"
