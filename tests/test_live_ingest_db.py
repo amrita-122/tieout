@@ -18,6 +18,7 @@ from tieout.db import (
     DocumentRow,
     EntityRow,
     FactRow,
+    IndexVersionRow,
     JobRow,
     session_factory,
 )
@@ -29,6 +30,7 @@ from tieout.llm.base import Usage
 
 pytestmark = pytest.mark.db
 FIX = Path(__file__).parent / "fixtures" / "edgar"
+TEST_VERSION = "TEST-live-v"
 CIK = "0000099999"
 NAME = "SYNTHETIC Example Corp (TEST-live)"
 
@@ -76,7 +78,20 @@ def env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[tuple[int, 
     monkeypatch.setattr(live, "FILINGS_DIR", tmp_path / "raw")
     emb = FakeEmbedder()
     monkeypatch.setattr(handlers, "SOURCES", live.fixture_sources(FIX, emb))
+    # its own index version, so the test never writes to struct-v1 and runs on an empty DB
+    from tieout.index import versions
+    from tieout.index.structured import ChunkingConfig
+
+    monkeypatch.setattr(versions, "active_version", lambda s: TEST_VERSION)
     with sf() as s:
+        if s.get(IndexVersionRow, TEST_VERSION) is None:
+            s.add(
+                IndexVersionRow(
+                    id=TEST_VERSION,
+                    embedding_model=emb.model,
+                    chunking_config=ChunkingConfig().as_dict(),
+                )
+            )
         ent = EntityRow(name=NAME, entity_type="company", cik=CIK, on_watchlist=True)
         s.add(ent)
         s.commit()
@@ -95,6 +110,8 @@ def env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[tuple[int, 
             s.execute(delete(JobRow).where(JobRow.payload["doc_id"].as_integer().in_(docs)))
             s.execute(delete(DocumentRow).where(DocumentRow.entity_id == eid))
             s.execute(delete(EntityRow).where(EntityRow.id == eid))
+            s.execute(delete(ChunkRow).where(ChunkRow.index_version == TEST_VERSION))
+            s.execute(delete(IndexVersionRow).where(IndexVersionRow.id == TEST_VERSION))
             s.commit()
         for h in hashes:
             for p in (

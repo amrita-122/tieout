@@ -5,6 +5,12 @@ Format: the problem, the options, Claude's recommendation, the stage where it bl
 
 ## Open
 
+- **#40. CI eval gate (stage 5; "CI fails on regression").** `.github/workflows/ci.yml` runs lint, types, migrations, all tests (incl. the ACL leak tests) and the web checks, with no secrets. A dev-subset eval gate needs ANTHROPIC_API_KEY and OPENAI_API_KEY as GitHub repo secrets. It would cost ≈ $0.01–0.03 per CI run, for retrieval-only page R@5 on a fixed 15-question dev subset plus the guardrail rules. It also needs a CI database with the corpus. Options:
+  - A. Retrieval-only gate on a small fixture index built in CI (≈ $0.01/run for query embeddings; OpenAI secret only).
+  - B. Gate against a hosted DB snapshot (needs a paid resource).
+  - C. No paid gate in CI; run the gate locally before merging (`python -m tieout.index.versions gate`).
+  **Recommendation:** C until the repo is pushed, then A. Adding secrets and pushing are both your call.
+
 - **#39. Should POST /ask stream? (stage 5; BRIEF › API says "streamed").** `/ask` now returns one JSON answer after the verifier runs. Streaming the draft's tokens would show numbers before they are verified, which breaks the "never show an unverified number without ⚠" invariant. Options:
   - A. Stream progress events over SSE (routing, retrieving, drafting, verifying), then the verified answer as one event. **Recommended**: the user sees progress, and no unverified text is ever shown.
   - B. Keep plain JSON (as built); the UI shows a spinner.

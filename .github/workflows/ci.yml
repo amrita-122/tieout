@@ -1,0 +1,76 @@
+# CI (stage 5). Lint, types, tests against Postgres 17 + pgvector, the ACL leak check,
+# and the web typecheck + unit tests. No secrets are used: tests that need the corpus
+# or a model API skip. The dev-subset eval gate needs an API key secret and is added
+# separately once the user decides on it.
+name: ci
+
+on:
+  push:
+    branches: [main, "stage-*"]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  python:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    services:
+      db:
+        image: pgvector/pgvector:pg17
+        env:
+          POSTGRES_USER: tieout
+          POSTGRES_PASSWORD: tieout
+          POSTGRES_DB: tieout
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U tieout"
+          --health-interval 2s --health-timeout 3s --health-retries 30
+    env:
+      DATABASE_URL: postgresql+psycopg://tieout:tieout@localhost:5432/tieout
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+      - run: uv python install 3.12
+      - run: uv sync --frozen
+      - name: Lint and format
+        run: |
+          uv run ruff format --check src tests
+          uv run ruff check src tests
+      - name: Types
+        run: uv run mypy
+      - name: Migrations
+        run: |
+          uv run alembic upgrade head
+          uv run alembic check
+      - name: Chromium for HTML→PDF tests
+        run: uv run playwright install --with-deps chromium
+      - name: Tests
+        run: uv run pytest -q -p no:warnings
+      - name: ACL leak check (fails on any leak)
+        run: uv run pytest -q -p no:warnings tests/test_leak_db.py tests/test_acl_roles.py
+
+  web:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 26
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build

@@ -87,6 +87,8 @@ def test_corpus_has_the_16_adr_0035_pairs() -> None:
             got = report_pairs(s)
     except OperationalError:
         pytest.skip("local Postgres not running")
+    if not got:
+        pytest.skip("corpus not ingested")
     assert len(got) == 16
     assert sum(1 for n, _ in got if n.base_form == "10-Q") == 1
     assert len({n.entity_id for n, _ in got}) == 11

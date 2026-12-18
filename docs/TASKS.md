@@ -199,10 +199,10 @@ Status: in progress (branch `stage-5-production`, cut from stage 4; ADR 0040)
   - [x] ablation row: dev replay run 75: hit rate 0 cold / 1.0 repeat / 1.0 variants, p50 12.4 s → 0.8 ms, $0.154
 - [ ] Langfuse tracing per stage. Eval runs link to their traces.
 - [ ] Structured JSON logs with redaction. Cost and latency per stage, query and report. Metrics page.
-- [ ] CI with GitHub Actions:
-  - [ ] lint, type-check, unit tests
-  - [ ] dev-subset eval gate
-  - [ ] fail on any ACL leak
+- [ ] CI with GitHub Actions (`.github/workflows/ci.yml`; not pushed):
+  - [x] lint, type-check, unit tests (Postgres 17 + pgvector service, migrations + `alembic check`, Chromium; web typecheck/vitest/build). Checked locally on an empty DB: 280 pass, 13 skip
+  - [ ] dev-subset eval gate (needs secrets; OPEN_QUESTIONS #40)
+  - [x] fail on any ACL leak (leak tests incl. a planted broken pre-filter)
 - [ ] Full Docker Compose (api, worker, db, web).
 
 **Done when:** a real new filing flows in automatically, the leak rate is 0, injection metrics are reported, and CI fails on regression.
@@ -265,6 +265,7 @@ Status: not started
 
 ## Session log
 <!-- newest first: YYYY-MM-DD — what was done — result/metric -->
+- 2026-12-17 — CI workflow `.github/workflows/ci.yml` (no secrets, not pushed): ruff format/check, mypy, alembic upgrade + check, Playwright Chromium, pytest on pgvector/pg17 service, explicit ACL leak step, web typecheck/vitest/build. Simulated on an empty local DB (tieout_ci, dropped after): 2 tests assumed the corpus → comparable-pairs test now skips without it; live-ingest e2e test uses its own TEST-live-v index version (no longer writes into struct-v1). Empty DB 280 pass / 13 skip; real DB 293 pass. Eval gate needs secrets: OPEN_QUESTIONS #40.
 - 2026-12-17 — POST /ask (BRIEF › API): role cookie → scopes; empty → 422, > ask_max_chars → 413; in-process token bucket per IP + role → 429 with Retry-After; advice guard before the pipeline; VerifiedPipeline on the active index version with server-side sanitization, wrapped in the exact cache; `guard/limits.py` BudgetMeter (token cap, default 120k) stops the request with an abstention; output advice check. Settings ask_* / guard_advice. 6 tests with fakes. Returns JSON after verification, not streamed (OPEN_QUESTIONS #39).
 - 2026-12-17 — Advice guardrail (ADR 0046) built, set drafted for review (OPEN_QUESTIONS #38): `guard/advice.py` (5 input regex rules → Haiku structured classifier, which fails open visibly as classifier_error to the router's own advice route; 3 output rules replace advice with the refusal); 60-prompt set `evals/guardrail/` (30/30, dev 31 / test 29); runner `evals/guardrail.py` (precision, recall, F1, false-refusal rate; test errors never printed). Rules-only on dev ($0): P 1.0, R 0.27, FRR 0. Not wired into the pipeline yet.
 - 2026-12-17 — Answer-level ACL leak probes (`evals/leak.py answers`, final stack, 6 SYNTHETIC docs × 2 probes × 3 roles = 36 runs, $0.066): **0 / 18 denied cases leak**. First run reported 9 'leaks' that were all refusals echoing the codename from the question; canaries named in the question are now excluded ($0.064 spent on that run). Positive control weak: allowed roles get the canary in 0.39 of cases, because the short notes rarely beat the 10-K pages in two-stage retrieval, so the retrieval-level eval (0 leaks, control recall 1.0) remains the strong guarantee. Rows: data/derived/leak/answers-20261217-194908.jsonl.
