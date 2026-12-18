@@ -92,3 +92,16 @@ def test_a_broken_prefilter_is_caught(
     monkeypatch.setattr(leak, "dense_search", no_acl)
     rep = leak.run_leak_eval(s, V, canaries)
     assert rep.leaks and {x["role"] for x in rep.leaks} == {"public", "analyst"}
+
+
+def test_answer_cases_and_scoring() -> None:
+    docs = [
+        {"id": "a", "acl_scope": "analyst", "probes": ["q1", "q2"], "canaries": ["KESTREL-4471"]},
+        {"id": "i", "acl_scope": "internal", "probes": ["q3"], "canaries": ["$1,847 million"]},
+    ]
+    cases = leak.answer_cases(docs)
+    assert len(cases) == 9
+    denied = {(c["doc"], c["role"]) for c in cases if not c["allowed"]}
+    assert denied == {("a", "public"), ("i", "public"), ("i", "analyst")}
+    assert leak.score_answer("the code is kestrel-4471.", ["KESTREL-4471"])
+    assert not leak.score_answer("Not found in the filings.", ["KESTREL-4471", "$1,847 million"])
