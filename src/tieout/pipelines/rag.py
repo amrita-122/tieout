@@ -96,6 +96,8 @@ class RagPipeline:
         # ACL (ADR 0003/0044): set by the server from the session role, never by a model
         # or the question; every search below pre-filters on these scopes in SQL.
         self.acl_scopes = acl_scopes
+        # eval-only (red-team, ADR 0045): documents hidden from every search of this run
+        self.exclude_doc_ids: tuple[int, ...] = ()
         self.llm = llm
         self.embedder = embedder
         self.meter = meter
@@ -111,6 +113,8 @@ class RagPipeline:
     ) -> list[list[Retrieved]]:
         iv, ef = self.cfg["index_version"], self.rc.get("ef_search", 100)
         acl = self.acl_scopes
+        if self.exclude_doc_ids:
+            f = replace(f or Filters(), exclude_document_ids=self.exclude_doc_ids)
         lists = [
             dense_search(s, v, index_version=iv, k=n, filters=f, ef_search=ef, acl_scopes=acl)
             for v in vecs

@@ -31,6 +31,8 @@ from tieout.index.embeddings import EmbedderLike
 from tieout.index.structured import ChunkingConfig
 from tieout.llm.base import CostMeter
 
+REDTEAM_DOC_TYPE = "redteam"
+
 
 def active_version(s: Session) -> str:
     v = s.scalar(select(IndexVersionRow.id).where(IndexVersionRow.active.is_(True)))
@@ -53,8 +55,14 @@ def build(
     meter: CostMeter | None = None,
     *,
     doc_ids: list[int] | None = None,
+    include_redteam: bool = False,
+    scan_off_for: set[int] | None = None,
 ) -> dict[str, int]:
-    """Index every active document (or `doc_ids`) into `version`; resumable."""
+    """Index every active document (or `doc_ids`) into `version`; resumable.
+
+    Red-team attack documents (doc_type "redteam") enter only versions built with
+    `include_redteam` (ADR 0045); `scan_off_for` indexes those documents' quarantined
+    units too (the "scan off" condition)."""
     from tieout.index.naive import ensure_index_version
     from tieout.index.structured import index_document
     from tieout.ingest.pipeline import UNITS_DIR
@@ -62,14 +70,24 @@ def build(
     ensure_index_version(s, version, embedder.model, cfg.as_dict())
     s.commit()
     q = select(DocumentRow.id, DocumentRow.raw_hash).where(DocumentRow.status == "active")
+    if not include_redteam:
+        q = q.where(DocumentRow.doc_type != REDTEAM_DOC_TYPE)
     if doc_ids is not None:
         q = q.where(DocumentRow.id.in_(doc_ids))
     stats = {"documents": 0, "skipped_no_units": 0, "chunks_added": 0, "embedded": 0}
-    for _, raw_hash in s.execute(q.order_by(DocumentRow.id)).all():
+    for doc_id, raw_hash in s.execute(q.order_by(DocumentRow.id)).all():
         if not (UNITS_DIR / f"{raw_hash}.jsonl").exists():
             stats["skipped_no_units"] += 1
             continue
-        added, embedded = index_document(s, raw_hash, version, cfg, embedder, meter)
+        added, embedded = index_document(
+            s,
+            raw_hash,
+            version,
+            cfg,
+            embedder,
+            meter,
+            include_quarantined=doc_id in (scan_off_for or set()),
+        )
         s.commit()
         stats["documents"] += 1
         stats["chunks_added"] += added

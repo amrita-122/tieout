@@ -225,8 +225,10 @@ def index_document(
     meter: CostMeter | None,
     *,
     replace: bool = False,
+    include_quarantined: bool = False,
 ) -> tuple[int, int]:
     """Index one document into `version`. Returns (chunks added, texts embedded).
+    `include_quarantined` is for the red-team "scan off" version only (ADR 0045).
 
     Incremental (BRIEF › Freshness): a document already in the version is skipped
     unless `replace` (its units changed), and any chunk whose content, context header
@@ -244,7 +246,7 @@ def index_document(
     page_ids = dict(
         s.execute(select(PageRow.page_no, PageRow.id).where(PageRow.document_id == doc.id)).all()
     )
-    drafts = chunk_units(load_units(raw_hash), cfg)
+    drafts = chunk_units(load_units(raw_hash, include_quarantined), cfg)
 
     # Embed every searchable draft (leaves and children; parents are context only).
     searchable: list[tuple[Draft, str | None]] = []

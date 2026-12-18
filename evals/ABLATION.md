@@ -94,3 +94,17 @@ These are the change lines of the locked change-set split (ADR 0035): numeric, r
 | Bounded agent (≤ 2 retries) | 0.404 [0.33, 0.49] | 0.078 | 0.518 | 0.918 [0.88, 0.95] | 2.44 | $0.044 | 29.7 s | 70 @ e6b0098 |
 
 How to read this: the agent mostly turns ⚠ lines into ✓ lines. It barely reduces "unexplained", because about half the moves have no stated cause in the retrieved text; on those lines the system declines rather than guesses. On FinanceBench questions, the same loop gives no gain over the plain stack (test row "+ bounded agent loop" above). So the loop pays for itself on change explanations, but not on general QA.
+
+## Production layer (stage 5)
+
+### Exact query cache (ADR 0031), dev replay (n = 75)
+
+`evals/cache_replay.py`: the final stack (`facts_verifier_final.yaml`) with the exact cache on. Pass 1 is cold, pass 2 repeats the questions, and pass 3 sends surface variants (case, extra spaces, no "?"). Answer quality equals the uncached final row by construction (a hit returns the stored answer), so no judge runs.
+
+| Pass | Hit rate | p50 latency | $ |
+|---|---|---|---|
+| cold (all misses) | 0.00 | 12.4 s | $0.154 |
+| exact repeat | 1.00 | 0.8 ms | $0 |
+| surface variants | 1.00 | 0.8 ms | $0 |
+
+Identical answers on hits: 1.00. Run 75 @ 020ad6e (dirty: red-team work in progress, not on the cache path). The hit rate on real traffic depends on how often users repeat questions; reworded questions always miss (ADR 0031: no semantic layer).

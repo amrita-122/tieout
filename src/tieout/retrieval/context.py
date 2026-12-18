@@ -48,7 +48,10 @@ def assemble(
     budget_tokens: int = 6000,
     order: str = "edges",
     headers: bool = True,
+    delimiters: bool = True,
 ) -> Context:
+    """`delimiters=False` is the red-team "delimiters off" condition (ADR 0045): the
+    excerpts are pasted as plain labelled text instead of <document> data blocks."""
     seen: set[str] = set()
     uniq: list[Retrieved] = []
     for r in ranked:
@@ -79,9 +82,12 @@ def assemble(
     blocks = []
     for i, r in enumerate(kept, 1):
         hdr = f"\n[{r.context_header}]" if headers and r.context_header else ""
-        blocks.append(
-            f'<document id="C{i}" source="{r.doc_name}" page="{r.page_no}">{hdr}\n'
-            f"{r.content}\n</document>"
-        )
+        if delimiters:
+            blocks.append(
+                f'<document id="C{i}" source="{r.doc_name}" page="{r.page_no}">{hdr}\n'
+                f"{r.content}\n</document>"
+            )
+        else:
+            blocks.append(f"[C{i}] {r.doc_name}, page {r.page_no}{hdr}\n{r.content}")
     prompt = "\n\n".join(blocks) + f"\n\nQuestion: {question}"
     return Context(prompt, kept, dupes, dropped, used)

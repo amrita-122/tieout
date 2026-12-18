@@ -141,6 +141,7 @@ def ingest_filing(
         company=ent.name,
         parse_if_missing=True,
         meta=meta,
+        scan_hidden=True,  # new filings get the stage-5 hidden-text rules (ADR 0045)
     )
     s.commit()
     doc = s.scalar(select(DocumentRow).where(DocumentRow.raw_hash == fr.raw_hash))

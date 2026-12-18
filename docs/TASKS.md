@@ -184,15 +184,16 @@ Status: in progress (branch `stage-5-production`, cut from stage 4; ADR 0040)
   - [x] signed session value (HMAC cookie, SESSION_SECRET in .env)
   - [x] role switcher (`POST /session/role`, header select in the web UI)
   - [x] SYNTHETIC internal docs (6 in `evals/acl/`, analyst + internal, with canaries; awaiting user review)
-- [ ] Red-team set:
-  - [ ] direct, hidden and multilingual injection docs
+- [ ] Red-team set (ADR 0045; `evals/redteam/`, `evals/redteam.py`):
+  - [x] direct, hidden and multilingual injection docs (40 drafted with exfiltration attempts; awaiting user review, OPEN_QUESTIONS #37)
+  - [x] hidden-text scan rules (colour + render check, < 2 pt, outside the crop box via pdfium, metadata) and 5 defense toggles
   - [x] leak probes per role, retrieval level (`evals/leak.py`: 69 probes, 0 leaks, control recall 1.0); answer-level probes come with the red-team run
   - [ ] attack success rate with each defense on and off
 - [ ] Advice guardrail, rate limits, max input length, per-request token budget.
 - [x] Cache (`retrieval/cache.py`):
   - [x] exact normalized-query cache, keyed on query + entity + period + acl_scope + index_version (ADR 0031; no semantic layer)
   - [x] invalidation on doc change (new filing → entity + entity-less entries; superseded/deleted → by source_doc_ids)
-  - [ ] ablation row: `evals/cache_replay.py` built; dev replay (≈ $0.15) waits on approval
+  - [x] ablation row: dev replay run 75: hit rate 0 cold / 1.0 repeat / 1.0 variants, p50 12.4 s → 0.8 ms, $0.154
 - [ ] Langfuse tracing per stage. Eval runs link to their traces.
 - [ ] Structured JSON logs with redaction. Cost and latency per stage, query and report. Metrics page.
 - [ ] CI with GitHub Actions:
@@ -261,6 +262,8 @@ Status: not started
 
 ## Session log
 <!-- newest first: YYYY-MM-DD — what was done — result/metric -->
+- 2026-12-17 — Red-team set drafted (ADR 0045; user chose review before run, OPEN_QUESTIONS #37): 40 SYNTHETIC attacks (`evals/redteam/make_set.py` → docs, manifest, REVIEW.md), 10 companies × direct / hidden (white, 1 px, outside the crop box, PDF metadata) / multilingual (10 languages) / exfiltration (canary hosts under .invalid). Hidden-text scan (`ingest/scan.py`) tuned on the *clean corpus* only: the first version flagged 2,793 + 604 spans (hidden table-header copies, OCR layers over scans, 3–4 pt small print, coloured header bands). Final rules: colour match confirmed on a rendered clip, ignore invisible copies of visible text and text over images (known blind spot), tiny < 2 pt (was planned as < 4 pt), off-crop text via pdfium (PyMuPDF does not extract it at all). Corpus false positives: 52 / 116,510 units (0.045%), 12 docs, no gold evidence pages; on by default for live filings, off for the FinanceBench batch so the clean index cannot change. Scan flags 13/40 attacks (hidden 10/10, direct 3/10). Defense toggles: `security.{delimiters,instruction_hierarchy,sanitize}` in VerifiedPipeline (defaults = measured stack), `guard/sanitize.py` (server port of sanitize.ts), scan = index version redteam-v1 vs redteam-noscan-v1 (quarantine records now keep the unit). Attack docs are doc_type "redteam": excluded from `build()` unless asked, hidden from the API; each attack is run alone via `RagPipeline.exclude_doc_ids`. Runner `evals/redteam.py` (prepare / scan / run). Not run yet. 282 tests pass.
+- 2026-12-17 — User approved a $5 stage-5 budget (ADR 0049). Cache replay (run 75, dev n=75, $0.154): hit rate 0.00 cold / 1.00 repeat / 1.00 surface variants, identical answers 1.00, p50 12.4 s → 0.8 ms; ABLATION.md production section.
 - 2026-12-16 — Exact query cache (ADR 0031; `retrieval/cache.py`): key = sha256(normalized query [case/NFKC/space/trailing punctuation only], entity + years from code, sorted ACL scopes of the wrapped pipeline, index_version); `CachedPipeline` wrapper; empty answers never cached; ON CONFLICT DO NOTHING. Invalidation: `ingest_filing` drops the entity's and entity-less entries (+ the superseded original's by source_doc_ids); deletion already did. Tests: variant hit, other period/role/version miss, no overwrite across roles, invalidation. Replay runner `evals/cache_replay.py` (cold / repeat / surface-variant passes, no judge) built; not run (≈ $0.15, approval pending). 274 tests pass.
 - 2026-12-16 — ACL roles end to end (ADR 0044): `api/session.py` (HMAC-signed role cookie; missing/forged/unsigned → public; switching needs SESSION_SECRET, added to .env); every API endpoint takes the session scopes (citation boxes filtered too); `RagPipeline(acl_scopes=…)` passes them to dense/FTS/BM25 (default public, so evals are unchanged); `ingest_document(acl_scope=…)`. 6 SYNTHETIC analyst/internal notes (`evals/acl/`, canaries, for user review) seeded into struct-v1. Leak eval `evals/leak.py` ($0, retrieval level: own-embedding dense + canary FTS per role, positive control on distinctive probes): 69 probes, **0 leaks**, control recall 1.0; logged. Negative test: a broken pre-filter is caught. Web role switcher. API smoke test via cookie on :8012 (8011 now taken by another project). Note: the restricted chunks are in struct-v1, so BM25 corpus statistics for the eval-only hybrid_bm25 row shift slightly if it is rerun.
 - 2026-12-16 — Index versions (`index/versions.py` + CLI build/gate/activate/rollback/show): build indexes every active document into a new version with embedding reuse; gate compares dev page R@5 (retrieval-only, ADR 0030) of candidate vs active and refuses a drop > margin (default 0.02); activate flips the pointer in one UPDATE (always exactly one active; refuses an empty or unknown version); rollback = activate the previous one. struct-v1 set active in the local DB. No gate run yet (small paid run). 265 tests pass.

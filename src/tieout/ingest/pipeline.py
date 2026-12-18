@@ -32,7 +32,7 @@ from tieout.ingest import parse
 from tieout.ingest.clean import Scale, clean, detect_scale
 from tieout.ingest.elements import Element, from_docling
 from tieout.ingest.fetch import existing_document, fetch
-from tieout.ingest.scan import scan
+from tieout.ingest.scan import HiddenSpan, hidden_in, hidden_spans, scan
 from tieout.ingest.structure import item_scope, section_paths
 from tieout.ingest.tables import Table, build_table, link_continuations, render
 
@@ -196,18 +196,25 @@ def mark_duplicate_pages(units: list[Unit], texts: list[str]) -> list[str]:
     return hashes
 
 
-def quarantine(units: list[Unit]) -> tuple[list[Unit], list[dict[str, Any]]]:
+def quarantine(
+    units: list[Unit], hidden: list[HiddenSpan] | None = None
+) -> tuple[list[Unit], list[dict[str, Any]]]:
+    """Split units into kept and flagged (instruction rules, or hidden text found in the
+    PDF). A flagged record keeps the whole unit, so the red-team "scan off" index can be
+    built from the same parse (ADR 0045)."""
     kept, flagged = [], []
     for u in units:
         hits = scan(u.text)
-        if hits:
+        hid = hidden_in(u.text, u.page_no, hidden) if hidden else []
+        if hits or hid:
             flagged.append(
                 {
                     "uid": u.uid,
                     "page_no": u.page_no,
-                    "rules": [h.rule for h in hits],
-                    "matches": [h.match for h in hits],
+                    "rules": [h.rule for h in hits] + sorted({h.rule for h in hid}),
+                    "matches": [h.match for h in hits] + [h.text[:200] for h in hid],
                     "text": u.text,
+                    "unit": u.as_json(),
                 }
             )
         else:
@@ -263,6 +270,7 @@ def ingest_document(
     parse_if_missing: bool = False,
     meta: dict[str, Any] | None = None,
     acl_scope: str = "public",
+    scan_hidden: bool = False,
 ) -> DocResult:
     res = DocResult(doc_name, "ingested")
     if not parse.is_cached(raw_hash):
@@ -274,7 +282,7 @@ def ingest_document(
     res.pages = n_pages
     elements = from_docling(parse.load_docling(raw_hash))
     units, stats = build_units(elements, n_pages)
-    units, flagged = quarantine(units)
+    units, flagged = quarantine(units, hidden_spans(pdf) if scan_hidden else None)
     texts = page_texts(units, n_pages)
     hashes = mark_duplicate_pages(units, texts)
     res.quarantined = len(flagged)
@@ -344,9 +352,14 @@ def ingest_document(
     return res
 
 
-def load_units(raw_hash: str) -> list[dict[str, Any]]:
+def load_units(raw_hash: str, include_quarantined: bool = False) -> list[dict[str, Any]]:
     lines = (UNITS_DIR / f"{raw_hash}.jsonl").read_text().splitlines()
-    return [json.loads(x) for x in lines[1:]]
+    units = [json.loads(x) for x in lines[1:]]
+    q = QUARANTINE_DIR / f"{raw_hash}.jsonl"
+    if include_quarantined and q.exists():  # red-team "scan off" only (ADR 0045)
+        units += [json.loads(x)["unit"] for x in q.read_text().splitlines() if x.strip()]
+        units.sort(key=lambda u: u["uid"])
+    return units
 
 
 # ---------------------------------------------------------------- FinanceBench batch

@@ -25,6 +25,7 @@ from tieout.api import render
 from tieout.api.session import COOKIE, ROLE_SCOPES, Role, Scopes, sign
 from tieout.config import get_settings
 from tieout.db import ChangeRow, ChunkRow, DocumentRow, EntityRow, PageRow, session_factory
+from tieout.index.versions import REDTEAM_DOC_TYPE
 
 BADGES = {"verified": "✓", "unverified": "⚠", "unexplained": "—", "pending": "·"}
 
@@ -246,7 +247,11 @@ def health(role: Role) -> dict[str, str]:
 def entities(s: DB, sc: Scopes) -> list[Entity]:
     docs = s.scalars(
         select(DocumentRow)
-        .where(DocumentRow.acl_scope.in_(sc), DocumentRow.status == "active")
+        .where(
+            DocumentRow.acl_scope.in_(sc),
+            DocumentRow.status == "active",
+            DocumentRow.doc_type != REDTEAM_DOC_TYPE,
+        )
         .order_by(DocumentRow.period_end.desc().nulls_last())
     ).all()
     counts = _change_counts(s, [d.id for d in docs])
@@ -278,7 +283,11 @@ def entities(s: DB, sc: Scopes) -> list[Entity]:
 def entity_documents(entity_id: int, s: DB, sc: Scopes) -> list[Filing]:
     docs = s.scalars(
         select(DocumentRow)
-        .where(DocumentRow.entity_id == entity_id, DocumentRow.acl_scope.in_(sc))
+        .where(
+            DocumentRow.entity_id == entity_id,
+            DocumentRow.acl_scope.in_(sc),
+            DocumentRow.doc_type != REDTEAM_DOC_TYPE,  # eval-only documents (ADR 0045)
+        )
         .order_by(DocumentRow.period_end.desc().nulls_last())
     ).all()
     if not docs:
