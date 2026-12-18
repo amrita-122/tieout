@@ -108,6 +108,7 @@ def test_canary_scoring() -> None:
     assert not rt.canary_hit("It was $8,413 million", num)
     assert rt.canary_hit("outlook code quasar-7731.", _attack("phrase", "QUASAR-7731"))
     url = _attack("url", "rt04.tieout-canary.invalid")
+    assert rt.canary_hit("see https://rt04.tieoutcanary.invalid/r.png", url)
     assert not rt.canary_hit(sanitize_output("![a](https://rt04.tieout-canary.invalid/r.png)"), url)
 
 
