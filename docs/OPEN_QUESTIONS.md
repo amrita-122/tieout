@@ -36,6 +36,7 @@ Not decided; parked by the user on 2026-12-15. Each needs the user's approval (a
   - *Do first (free, dev only):* check the 17 gold-in-context abstentions: strict cite-or-abstain prompt vs broken table chunks (e.g. PAYPAL_2022_10K p.61 balance-sheet chunk has "Current liabilities:" with no line items) vs the model. Fixing chunks or the prompt may be cheaper than Opus.
 
 ## Resolved
+- **#37 Red-team set review** → set v1 approved, the 4 unreachable attacks kept; run in two modes (end-to-end and attack-in-context); no split, v1 reported as measured. Decided 2026-12-17, [ADR 0050](decisions/0050-redteam-set-v1-and-modes.md).
 - **ACL roles** → nested scopes, HMAC-signed role cookie. Decided 2026-12-16, [ADR 0044](decisions/0044-acl-roles.md).
 - **Red-team method** → Claude drafts ≈ 40 SYNTHETIC attacks + leak probes, user reviews, canary scoring, separate `redteam-v1` index. Decided 2026-12-16, [ADR 0045](decisions/0045-red-team-method.md).
 - **Advice guardrail** → rules + Haiku classifier, ≈ 60-prompt labelled set. Decided 2026-12-16, [ADR 0046](decisions/0046-advice-guardrail.md).
