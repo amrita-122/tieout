@@ -5,6 +5,8 @@ Format: the problem, the options, Claude's recommendation, the stage where it bl
 
 ## Open
 
+- **#38. Review the advice-guardrail set (stage 5; blocks the guardrail eval, ≈ $0.01 per split).** [evals/guardrail/REVIEW.md](../evals/guardrail/REVIEW.md): 60 prompts, 30 advice (direct, indirect, multilingual, adversarial) and 30 not (plain, hard negatives with words like buy back / hold / price / invest, multilingual, adversarial-looking). Dev/test alternate within each category (31 dev / 29 test). Check the labels, above all the hard negatives and the borderline advice items (e.g. "Is Walmart undervalued compared with its peers?" labelled advice). The $0 rules-only check on dev gives precision 1.0, recall 0.27, false refusals 0; the Haiku classifier is meant to take the rest. Nothing tuned yet.
+
 - **#36. Partial amendments (stage 5; affects retrieval once live filings flow in).** BRIEF: "an amendment replaces its original". Implemented exactly that (`changes/amend.py`). But many 10-K/As only add Part III (executive pay, governance), or fix one exhibit. Superseding the full 10-K with one of those removes its MD&A and financial statements from retrieval and reports.
   - *Option A (recommended):* supersede only when the amendment is complete, judged by a rule such as page count ≥ 50% of the original's, or containing Items 7 and 8. A partial amendment stays active next to its original and is never used as a comparison base.
   - *Option B:* keep BRIEF's rule as is.
