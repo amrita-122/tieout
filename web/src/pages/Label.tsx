@@ -6,14 +6,17 @@ import { api, type LabelRow, type LabelSheetName } from "../api";
 export function Label() {
   const [sheet, setSheet] = useState<LabelSheetName>("numeric");
   const [rows, setRows] = useState<LabelRow[] | null>(null);
+  const [loaded, setLoaded] = useState<LabelSheetName | null>(null);
   const [idx, setIdx] = useState(0);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     setRows(null);
+    setLoaded(null);
     api.labelSheet(sheet).then(
       (s) => {
         setRows(s.rows);
+        setLoaded(sheet);
         const first = s.rows.findIndex((r) => r._done !== "True");
         setIdx(first < 0 ? 0 : first);
         setError(null);
@@ -61,7 +64,8 @@ export function Label() {
   }, [go, nextOpen]);
 
   if (error && !rows) return <p className="error">{error} (start the API with LABEL_UI=true)</p>;
-  if (!rows) return <p className="muted">Loading…</p>;
+  // rows belong to the sheet that loaded them: never draw one sheet's row with the other's view
+  if (!rows || loaded !== sheet) return <p className="muted">Loading…</p>;
   const row = rows[idx];
 
   return (
@@ -270,7 +274,7 @@ function RiskRow({ row, save }: { row: LabelRow; save: (v: Record<string, string
         ))}
         {!paired ? <span className="muted">only when the item has a partner</span> : null}
       </div>
-      <div className="label-grid">
+      <div className="label-grid even">
         <div>
           <h2>
             Old #{row.old_idx || "–"}: {row.old_title || <em>none</em>}
