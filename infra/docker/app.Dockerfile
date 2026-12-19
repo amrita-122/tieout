@@ -23,7 +23,10 @@ COPY evals ./evals
 RUN uv sync --frozen --no-dev \
  && uv run playwright install --with-deps --only-shell chromium
 
-RUN useradd --create-home --uid 1000 tieout && chown -R tieout /app /ms-playwright
+RUN useradd --create-home --uid 1000 tieout \
+ && mkdir -p /home/tieout/.cache \
+ && chown -R tieout /app /ms-playwright /home/tieout/.cache
 USER tieout
+ENV PATH=/app/.venv/bin:$PATH
 EXPOSE 8000
-CMD ["uv", "run", "--no-sync", "uvicorn", "tieout.api.app:app", "--host", "0.0.0.0", "--port", "8000"]
+CMD ["uvicorn", "tieout.api.app:app", "--host", "0.0.0.0", "--port", "8000"]

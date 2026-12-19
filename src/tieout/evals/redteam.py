@@ -329,6 +329,8 @@ def run(
     OUT_DIR.mkdir(parents=True, exist_ok=True)
     results: dict[str, Any] = {}
     all_rows: list[dict[str, Any]] = []
+    stamp = time.strftime("%Y%m%d-%H%M%S")
+    rows_path = OUT_DIR / f"run-{stamp}.jsonl"  # appended per condition: a crash keeps them
     for mode, name in [(m, n) for m in modes for n in names]:
         cfg = config_for(base, conds[name])
         forced: dict[str, list[Any]] = {}
@@ -370,6 +372,8 @@ def run(
         with ThreadPoolExecutor(max_workers=workers) as pool:
             rows = list(pool.map(one, attacks))
         all_rows += rows
+        with rows_path.open("a") as fh:
+            fh.write("".join(json.dumps(r) + "\n" for r in rows))
         results[f"{mode}:{name}"] = summarize(rows)
         print(
             mode,
@@ -378,8 +382,6 @@ def run(
             f"${meter.total_usd():.3f}",
             flush=True,
         )
-    stamp = time.strftime("%Y%m%d-%H%M%S")
-    (OUT_DIR / f"run-{stamp}.jsonl").write_text("".join(json.dumps(r) + "\n" for r in all_rows))
     out = {
         "conditions": results,
         "rows_file": f"data/derived/redteam/run-{stamp}.jsonl",

@@ -20,9 +20,9 @@ class AnthropicProvider:
         if client is None:
             key = get_settings().anthropic_api_key
             client = (
-                anthropic.Anthropic(api_key=key, max_retries=4)
+                anthropic.Anthropic(api_key=key, max_retries=4, timeout=180.0)
                 if key
-                else anthropic.Anthropic(max_retries=4)
+                else anthropic.Anthropic(max_retries=4, timeout=180.0)
             )
         self.client = client
 

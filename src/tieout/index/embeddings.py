@@ -48,7 +48,7 @@ class Embedder:
         if self._client is None:
             if not self._api_key:
                 raise RuntimeError("OPENAI_API_KEY is not set (put it in .env)")
-            self._client = OpenAI(api_key=self._api_key, max_retries=5)
+            self._client = OpenAI(api_key=self._api_key, max_retries=5, timeout=60.0)
         return self._client
 
     def embed(self, texts: Sequence[str]) -> tuple[list[list[float]], Usage]:
