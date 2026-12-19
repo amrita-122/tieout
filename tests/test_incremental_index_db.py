@@ -49,6 +49,7 @@ def write_units(sections: list[str]) -> None:
                 }
             )
         )
+    UNITS_DIR.mkdir(parents=True, exist_ok=True)  # data/ is gitignored: absent in CI
     (UNITS_DIR / f"{RAW}.jsonl").write_text("\n".join(lines) + "\n")
 
 

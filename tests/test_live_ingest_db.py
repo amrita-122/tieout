@@ -127,6 +127,15 @@ def env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[tuple[int, 
 def test_poll_to_report_with_no_manual_step(env: tuple[int, FakeEmbedder]) -> None:
     eid, emb = env
     sf = session_factory()
+    with sf() as s:  # the worker claims any due job: never run beside a real queue
+        busy = s.scalar(
+            text(
+                "select count(*) from jobs where status in ('queued', 'running')"
+                " and coalesce(dedupe_key, '') not like 'ingest:0000099999-%'"
+            )
+        )
+    if busy:
+        pytest.skip(f"{busy} real jobs are queued or running; this test would claim them")
     w = Worker(sf, handlers.REGISTRY, name="test-live", lease_s=600)
     # seed: last year's 10-K is already in the corpus (ingested by the same path)
     with sf() as s:
