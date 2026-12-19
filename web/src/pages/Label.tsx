@@ -163,6 +163,7 @@ function NumericRow({ row, save }: { row: LabelRow; save: (v: Record<string, str
                 {text} · period ending {row[per]} · {titles[s]} p. {row[`${key}_pdf_page`] || "–"}
               </div>
               <div className="tile-value">{row[`xbrl_${key}`] || <em>no XBRL value</em>}</div>
+              <Units value={row[`xbrl_${key}`]} scale={row.scale} />
               <div className="label-actions">
                 <button className={cur === "ok" ? "on" : ""} onClick={() => set(key, "ok")}>
                   ok
@@ -310,4 +311,18 @@ function PageImg({ title, page }: { title: string; page: string }) {
   if (err) return <p className="error">{err}</p>;
   if (!url) return <p className="muted">Loading page…</p>;
   return <img src={url} alt={`${title} page ${n}`} className="label-page" />;
+}
+
+/** The same value in each unit a filing may print it in, so it can be matched at a glance. */
+function Units({ value, scale }: { value: string; scale: string }) {
+  const v = parseFloat(value);
+  const s = parseFloat(scale);
+  if (!value || Number.isNaN(v) || Number.isNaN(s) || s === 1) return null;
+  const full = v * s;
+  const fmt = (x: number) => x.toLocaleString("en-US", { maximumFractionDigits: 2 });
+  return (
+    <div className="muted">
+      = {fmt(full / 1e6)} in millions · {fmt(full / 1e3)} in thousands · {fmt(full)} in dollars
+    </div>
+  );
 }
