@@ -1,6 +1,7 @@
 import { Link, Route, Routes } from "react-router-dom";
 import { RoleSwitcher } from "./components/RoleSwitcher";
 import { EvidenceView } from "./pages/EvidenceView";
+import { Metrics } from "./pages/Metrics";
 import { Report } from "./pages/Report";
 import { Watchlist } from "./pages/Watchlist";
 
@@ -13,6 +14,7 @@ export function App() {
         </Link>
         <span className="muted">verified filing change monitor</span>
         <span className="spacer" />
+        <Link to="/metrics">metrics</Link>
         <RoleSwitcher />
       </header>
       <main>
@@ -20,6 +22,7 @@ export function App() {
           <Route path="/" element={<Watchlist />} />
           <Route path="/reports/:docId" element={<Report />} />
           <Route path="/changes/:changeId" element={<EvidenceView />} />
+          <Route path="/metrics" element={<Metrics />} />
           <Route path="*" element={<p>Not found. <Link to="/">Back to the watchlist</Link></p>} />
         </Routes>
       </main>

@@ -118,7 +118,29 @@ async function setRole(role: string): Promise<{ role: string }> {
   return (await r.json()) as { role: string };
 }
 
+export interface MetricsSnapshot {
+  requests: Record<string, number>;
+  latency_p50_s: Record<string, number | null>;
+  latency_p95_s: Record<string, number | null>;
+  ask: {
+    total: number;
+    answered: number;
+    abstained: number;
+    refused: number;
+    budget_stopped: number;
+    errors: number;
+    abstention_rate: number | null;
+    refusal_rate: number | null;
+    cache_hit_rate: number | null;
+    cost_usd_total: number;
+    cost_usd_per_question: number | null;
+    latency_p50_s: number | null;
+    latency_p95_s: number | null;
+  };
+}
+
 export const api = {
+  metrics: () => get<MetricsSnapshot>("/metrics"),
   session: () => get<SessionInfo>("/session"),
   setRole,
   entities: () => get<Entity[]>("/entities"),

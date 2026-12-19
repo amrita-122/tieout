@@ -10,7 +10,11 @@ POST /session/role is the role switcher.
 
 from __future__ import annotations
 
-from collections.abc import Iterator
+import logging
+import time
+import uuid
+from collections.abc import AsyncIterator, Iterator
+from contextlib import asynccontextmanager
 from datetime import date
 from decimal import Decimal
 from pathlib import Path
@@ -28,10 +32,55 @@ from tieout.config import get_settings
 from tieout.db import ChangeRow, ChunkRow, DocumentRow, EntityRow, PageRow, session_factory
 from tieout.guard.limits import BudgetExceeded, BudgetMeter, TokenBucket
 from tieout.index.versions import REDTEAM_DOC_TYPE
+from tieout.obs.metrics import METRICS
 
 BADGES = {"verified": "✓", "unverified": "⚠", "unexplained": "—", "pending": "·"}
 
-app = FastAPI(title="TieOut", version="0.5.0")
+
+@asynccontextmanager
+async def lifespan(_: FastAPI) -> AsyncIterator[None]:
+    from tieout.obs.logs import setup
+
+    setup()  # JSON logs with redaction for the served app
+    yield
+
+
+app = FastAPI(title="TieOut", version="0.5.0", lifespan=lifespan)
+log = logging.getLogger("tieout.api")
+
+
+@app.middleware("http")
+async def observe(request: Request, call_next: Any) -> Any:
+    """Request id, timing, one JSON log line and route metrics per request."""
+    rid = request.headers.get("x-request-id") or uuid.uuid4().hex[:16]
+    request.state.request_id = rid
+    t0 = time.perf_counter()
+    status = 500
+    try:
+        resp = await call_next(request)
+        status = resp.status_code
+        resp.headers["x-request-id"] = rid
+        return resp
+    finally:
+        dt = time.perf_counter() - t0
+        route = getattr(request.scope.get("route"), "path", request.url.path)
+        METRICS.record_request(f"{request.method} {route}", status, dt)
+        log.info(
+            "request",
+            extra={
+                "request_id": rid,
+                "method": request.method,
+                "route": route,
+                "status": status,
+                "latency_s": round(dt, 4),
+            },
+        )
+
+
+@app.get("/metrics")
+def metrics() -> dict[str, Any]:
+    """Cost, latency, cache and outcome metrics of this API process (since start)."""
+    return METRICS.snapshot()
 
 
 def db() -> Iterator[Session]:
@@ -534,6 +583,51 @@ def ask_limiter() -> TokenBucket:
 
 @app.post("/ask", response_model=AskOut)
 def ask(
+    body: AskIn,
+    request: Request,
+    response: Response,
+    role: Role,
+    sc: Scopes,
+    factory: Annotated[AskFactory, Depends(ask_factory)],
+    limiter: Annotated[TokenBucket, Depends(ask_limiter)],
+) -> AskOut:
+    t0 = time.perf_counter()
+    try:
+        out = _ask(body, request, response, role, sc, factory, limiter)
+    except HTTPException:
+        raise
+    except Exception:
+        METRICS.record_ask(
+            outcome="error", cached=False, cost_usd=0.0, seconds=time.perf_counter() - t0
+        )
+        raise
+    outcome = (
+        "budget"
+        if out.guard == "budget"
+        else "refused"
+        if out.refused
+        else "abstained"
+        if out.abstained
+        else "answered"
+    )
+    METRICS.record_ask(
+        outcome=outcome, cached=out.cached, cost_usd=out.cost_usd, seconds=time.perf_counter() - t0
+    )
+    log.info(
+        "ask",
+        extra={
+            "role": role,
+            "outcome": outcome,
+            "cached": out.cached,
+            "cost_usd": out.cost_usd,
+            "guard": out.guard,
+            "request_id": getattr(request.state, "request_id", None),
+        },
+    )
+    return out
+
+
+def _ask(
     body: AskIn,
     request: Request,
     response: Response,

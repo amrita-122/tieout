@@ -136,6 +136,9 @@ def default_handlers() -> dict[str, Handler]:
 
 
 def main() -> None:
+    from tieout.obs.logs import setup
+
+    setup()
     import argparse
 
     from tieout.db import session_factory
