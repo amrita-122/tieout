@@ -23,6 +23,9 @@ def client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> TestClient:
         sheets[k] = tmp_path / p.name
         shutil.copy(EVALS_DIR / "changes" / p.name, sheets[k])
     monkeypatch.setattr(L, "SHEETS", sheets)
+    for k in sheets:  # start from blank labels, whatever the real sheets hold
+        cols, rows = L._read(k)
+        L._write(k, cols, [r | dict.fromkeys(L.EDITABLE[k], "") for r in rows])
     app = FastAPI()
     app.include_router(L.router)
     return TestClient(app)

@@ -148,3 +148,20 @@ Input check on 60 labelled prompts (30 advice, 30 not). Advice is the positive c
 - **The classifier catches all the rest.** No question was wrongly refused.
 - **Caveat:** 29–31 prompts per split can't show error rates below about 10%. A perfect score here means no failures were seen on this set, not that there are none. Paraphrases outside the set (long role-play, advice split over several turns) are untested.
 - **The output check** (no buy/sell calls, ratings or price targets in answers) is covered by unit tests, not by this set.
+
+## Change detection: numeric (stage 4; ADRs 0010, 0035, 0038)
+
+The detector flags a material year-over-year move (default rule, fixed and untuned, ADR 0038) and restatements: a prior-year value that differs from what the old filing reported. Gold labels come from the user's hand check of 7 line items × 16 filing pairs against the printed filings (`evals/changes/numeric_sheet.csv`). Brackets are 95% Wilson intervals.
+
+| Split | Pairs labelled (rows) | Material moves: P / R | False flags | Restatements: P / R |
+|---|---|---|---|---|
+| dev | 56 | **1.00 / 1.00** (29 of 29) [0.88, 1.00] | 0 | 1.00 / 1.00 (1 of 1) |
+| **test** | 55 (1 row open) | **1.00 / 1.00** (22 of 22) [0.85, 1.00] | 0 | no restatements in the test pairs |
+
+How to read it:
+- **XBRL matched the printed filings in every checked value.** Of 336 checked values, 323 were confirmed and 12 are "not reported", where XBRL is blank too. Not one was corrected.
+- **So a perfect score is close to built in.** The detector computes moves from those same XBRL values. What this shows is that the reported numbers are right and the detector adds no errors. It doesn't show how the detector handles hard cases.
+- **The hard parts are measured elsewhere.** Explanations: 0.40–0.45 fully verified with the agent (above). Line items without XBRL fall back to text and aren't in this set. Risk-factor changes wait on labels (ADR 0054).
+- **Thin evidence on restatements.** One restatement in dev and none in test. That is too few to say anything about restatement detection.
+
+Runs 86 (dev) and 87 (test), $0.

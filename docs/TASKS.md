@@ -121,11 +121,11 @@ Carried over: ~~re-run the verifier test row on the final retrieval config after
 **Done when:** the verifier row is in the ablation table; numeric match and faithfulness are reported before and after the verifier on test; no unverified number is shown without ⚠.
 
 ## Stage 4 — Change report + investigator agent + evidence UI
-Status: **in progress** (branch `stage-4-change-report`; plan decisions ADRs 0034–0037, 2026-12-15).
+Status: **in progress**: only the risk-factor scores are open (labels pending; ADR 0054). Branch `stage-4-change-report`; plan decisions ADRs 0034–0037, 2026-12-15.
 
 - [x] `changes` table migration (`702513bff1be`, ADR 0037). Deps added: langgraph, fastapi, uvicorn, scipy (ADR 0034).
 - [x] Comparable-filing rule (same form + period type; an amendment replaces its original). `changes/comparable.py`; 16 consecutive pairs in the corpus.
-- [ ] Numeric diffs (`changes/numeric.py`, value locator `changes/locate.py`; thresholds tuned once dev labels exist):
+- [x] Numeric diffs (`changes/numeric.py`, value locator `changes/locate.py`; materiality rule fixed, untuned, ADR 0038; dev P/R 1.0, so nothing to tune):
   - [x] YoY same-period comparison
   - [x] materiality threshold (±10% + absolute floor, configurable; defaults, untuned)
 - [x] Restatement detection: same (entity, concept, period) with a new value (relative tolerance 0.05%).
@@ -136,7 +136,7 @@ Status: **in progress** (branch `stage-4-change-report`; plan decisions ADRs 003
   - [x] 10-K → 10-K only (ADR 0032)
 - [ ] Planted-change eval set (ADRs 0010, 0035): 15 consecutive 10-K pairs (10 companies) + JPM 10-Q pair, split by company 5/5:
   - [x] Claude drafts candidate numeric changes and restatements (`evals/changes/numeric_sheet.csv`, 112 rows; instructions in `evals/changes/README.md`)
-  - [ ] the **user hand-checks about 100** against the filing text
+  - [x] the **user hand-checks about 100** against the filing text (111 of 112 rows, 2026-12-19; 0 corrections to XBRL). Scored: dev P/R 1.00 (29/29), test P/R 1.00 (22/22), runs 86–87, ABLATION.md
   - [ ] risk-factor changes are hand-labelled
   - [ ] XBRL auto-labels are kept as regression tests only
 - [x] Investigator LangGraph graph (`agents/loop.py` generic loop, `agents/investigator.py` change nodes, `pipelines/agent.py` FinanceBench adapter, `configs/agent_investigator.yaml`):
@@ -152,7 +152,7 @@ Status: **in progress** (branch `stage-4-change-report`; plan decisions ADRs 003
 - [x] Frontend setup:
   - [x] React + TS in `web/` (Vite, react-router, vitest; ADR 0034)
   - [x] page viewer: pypdfium2 PNG renders + CSS highlight boxes (ADR 0034)
-- [ ] UI: watchlist page, change report page with badges, and the evidence view (side-by-side pages, highlights, explanation, citations). Built; end-to-end checked through the API with real explanations (Corning gross profit: explanation, claims, citations → cited page PNG). A click-through in a browser is still to do.
+- [x] UI: watchlist page, change report page with badges, and the evidence view (side-by-side pages, highlights, explanation, citations). Clicked through in headless Chromium 2026-12-19 on the live Corning FY2023 report: watchlist → report (13 numbers, badges) → gross-profit evidence (5 claims ✓, both pages load with the table highlighted), no console errors. Cosmetic: percentages print as "−12.800000%"; the page caption repeats the filing title.
 - [x] UI output sanitization: no remote images, and links only to allowlisted domains (`web/src/sanitize.ts`: model text as plain text + citation tokens; markdown images dropped; `safeLink` https sec.gov or same-origin; CSP img-src 'self'; 8 vitest tests).
 - [x] Weekly digest: generate as a file first (`changes/digest.py` → `data/derived/digests/`; ACL-scoped, model text sanitized). Sending by email/Slack needs approval (not built).
 
@@ -265,6 +265,7 @@ Status: not started
 
 ## Session log
 <!-- newest first: YYYY-MM-DD — what was done — result/metric -->
+- 2026-12-19 — Stage 4 numeric scores (user labels: 111/112 rows, 0 corrections to XBRL; user fixed rows 31/87/89 → na and 37 → ok after review): dev P/R 1.00 (29/29, run 86), test P/R 1.00 (22/22, run 87), 0 false flags; restatements 1/1 dev, none in test. Near-tautological (detector uses the XBRL the labels confirmed); written up as such in ABLATION.md. Detector code unchanged since stage 4 (ADR 0040 check). Evidence view clicked through in headless Chromium. ADR 0054: stage 6 starts before the risk-factor scores (risk sheet 0/152). Labelling page fix: blank risk tab after a tab switch (verified headless).
 - 2026-12-19 — Labelling page for the stage-4 sheets (user asked): `api/labels.py` (mounted only with LABEL_UI=true; writes only label columns, values validated like change_score.py, atomic CSV writes; serves no detector output), web `/label` (one row at a time, value beside its rendered PDF page, buttons + keys, saves per click). Page mapping checked: 30/32 sampled numeric values and 31/31 risk titles are on their given page. Real sheets untouched (tests use temp copies).
 - 2026-12-19 — Stage 5 closed. First live EDGAR poll (approved; SEC_USER_AGENT from .env): Coca-Cola, Corning, Lockheed Martin FY2023 10-Ks flowed poll → queue → fetch → render → ingest → index → report with no manual step. Verizon's main feed only reaches back to 2024-04-25 (frequent filer), so the poller took FY2024; fixed: the first poll reads older submission pages (test added), then FY2023 was ingested and both Verizon reports built. 5 reports / 92 lines, ≈ $0.25. Mishap: a DB test's worker claimed 2 live jobs and failed them once (retried fine); the test now skips beside a live queue. #39 → ADR 0052: /ask streams SSE progress (stage names only) + the verified answer; checked through nginx. #35 → ADR 0053: Langfuse v4 in opt-in profile `observability` (telemetry off, 127.0.0.1 ports, secrets in .env); one real trace with all stage spans. CI pushed: first run failed on a real defect (test needed gitignored data/), fixed → green; clean checkout on empty DB 287 pass / 13 skip. Corpus-pinned tests now ignore live filings; deleted docs hidden from listings. 301 tests pass. Stage-5 spend ≈ $1.75 of $5.
 - 2026-12-19 — Guardrail set v1 approved (ADR 0051, closes #38). Eval, untuned, one run per split: rules only P 1.0 / R 0.27 / FRR 0 on dev and test; rules + Haiku classifier P 1.0 / R 1.0 / FRR 0 on dev (31) and test (29); $0.004 total. ABLATION.md › Advice guardrail.
