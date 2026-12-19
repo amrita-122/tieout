@@ -1,3 +1,24 @@
+# Local stack (stage 5).
+#   docker compose up -d db                 # just Postgres, for local development
+#   docker compose up -d --build            # full app: db, migrate, api, worker, web
+# The full app reads .env (keys, SEC user agent, SESSION_SECRET) and mounts ./data, so
+# the existing corpus, units and page renders are used as they are.
+# Langfuse services wait on OPEN_QUESTIONS #35.
+
+x-app: &app
+  build:
+    context: .
+    dockerfile: infra/docker/app.Dockerfile
+  image: tieout-app:dev
+  env_file:
+    - path: .env
+      required: false
+  environment:
+    DATABASE_URL: postgresql+psycopg://tieout:tieout@db:5432/tieout
+  volumes:
+    - ./data:/app/data
+    - model-cache:/home/tieout/.cache
+
 services:
   db:
     image: pgvector/pgvector:pg17
@@ -15,5 +36,48 @@ services:
       timeout: 3s
       retries: 30
 
+  migrate:
+    <<: *app
+    command: ["uv", "run", "--no-sync", "alembic", "upgrade", "head"]
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: "no"
+
+  api:
+    <<: *app
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    ports:
+      - "${TIEOUT_API_PORT:-8000}:8000"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+    restart: unless-stopped
+
+  worker:
+    <<: *app
+    command: ["uv", "run", "--no-sync", "python", "-m", "tieout.jobs.worker"]
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    restart: unless-stopped
+
+  web:
+    build:
+      context: .
+      dockerfile: infra/docker/web.Dockerfile
+    image: tieout-web:dev
+    depends_on:
+      api:
+        condition: service_healthy
+    ports:
+      - "${TIEOUT_WEB_PORT:-8080}:80"
+    restart: unless-stopped
+
 volumes:
   pgdata:
+  model-cache:

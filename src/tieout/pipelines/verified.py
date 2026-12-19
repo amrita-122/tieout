@@ -24,6 +24,7 @@ from tieout.facts.tools import CalcError, calculator, get_fact
 from tieout.guard.sanitize import sanitize_output
 from tieout.index.embeddings import Embedder
 from tieout.llm.base import CostMeter, LLMProvider
+from tieout.obs import trace
 from tieout.pipelines.naive import PipelineResult
 from tieout.pipelines.rag import RagPipeline
 from tieout.pipelines.router import OUT_OF_SCOPE, REFUSAL, Plan, route
@@ -146,13 +147,21 @@ class VerifiedPipeline(RagPipeline):
 
     def _generate(self, system: str, user: str) -> str:
         gc = self.cfg["generation"]
-        resp = self.llm.complete(
-            model=gc["model"],
-            system=system,
-            user=user,
-            max_tokens=gc.get("max_tokens", 4096),
-            effort=gc.get("effort"),
-        )
+        with trace.span("generate", as_type="generation", model=gc["model"]) as sp:
+            resp = self.llm.complete(
+                model=gc["model"],
+                system=system,
+                user=user,
+                max_tokens=gc.get("max_tokens", 4096),
+                effort=gc.get("effort"),
+            )
+            sp.update(
+                output=resp.text,
+                usage_details={
+                    "input": resp.usage.input_tokens,
+                    "output": resp.usage.output_tokens,
+                },
+            )
         self.meter.add("generate", resp.usage)
         return resp.text
 
@@ -178,14 +187,27 @@ class VerifiedPipeline(RagPipeline):
         )
 
     def run(self, question: str) -> PipelineResult:
+        """One trace per answer (no-op without Langfuse keys, obs/trace.py)."""
+        meta = {"index_version": self.cfg.get("index_version"), "acl_scopes": self.acl_scopes}
+        with trace.span("answer", as_type="chain", input=question, metadata=meta) as root:
+            res = self._run(question)
+            tid = trace.current_trace_id()
+            if tid:
+                res.info["trace_id"] = tid
+            root.update(output=res.answer)
+            return res
+
+    def _run(self, question: str) -> PipelineResult:
         gc = self.cfg["generation"]
         cc = self.cfg.get("context") or {}
         t0 = time.perf_counter()
-        plan, rinfo = (
-            route(question, self.llm, self.router_cfg.get("model", gc["model"]), self.meter)
-            if self.router_cfg.get("enabled")
-            else (Plan(route="narrative"), {})
-        )
+        with trace.span("route", input=question) as sp:
+            plan, rinfo = (
+                route(question, self.llm, self.router_cfg.get("model", gc["model"]), self.meter)
+                if self.router_cfg.get("enabled")
+                else (Plan(route="narrative"), {})
+            )
+            sp.update(output=plan.route)
         info: dict[str, Any] = {"route": plan.route, "plan": plan.model_dump(), **rinfo}
         t1 = time.perf_counter()
         if plan.route in ("advice", "out_of_scope"):
@@ -201,7 +223,9 @@ class VerifiedPipeline(RagPipeline):
                 info=info,
             )
 
-        facts, calcs, searched, finfo = self.lookup(plan)
+        with trace.span("facts", as_type="tool") as sp:
+            facts, calcs, searched, finfo = self.lookup(plan)
+            sp.update(output={"facts": len(facts), "calculations": len(calcs)})
         info["facts"] = finfo
         t2 = time.perf_counter()
 
@@ -209,7 +233,19 @@ class VerifiedPipeline(RagPipeline):
         texts = tr.dense_texts
         vecs, eu = self.embedder.embed(tr.dense_texts)
         self.meter.add("embed_query", eu)
-        ranked, rinfo2 = self.retrieve(question, tr, vecs)
+        with trace.span("retrieve", as_type="retriever", input=texts) as sp:
+            ranked, rinfo2 = self.retrieve(question, tr, vecs)
+            sp.update(
+                output=[
+                    {
+                        "chunk_id": r.chunk_id,
+                        "doc": r.doc_name,
+                        "page": r.page_no,
+                        "score": round(r.score, 4),
+                    }
+                    for r in ranked
+                ]
+            )
         if self.force_chunks:
             forced = {r.chunk_id for r in self.force_chunks}
             ranked = self.force_chunks + [r for r in ranked if r.chunk_id not in forced]
@@ -245,7 +281,9 @@ class VerifiedPipeline(RagPipeline):
         if self.ver_cfg.get("enabled"):
             vmodel = self.ver_cfg.get("model", gc["model"])
             emodel = self.ver_cfg.get("entail_model", vmodel)
-            v = verify(draft, question, ev, self.llm, vmodel, self.meter, entail_model=emodel)
+            with trace.span("verify", as_type="evaluator") as sp:
+                v = verify(draft, question, ev, self.llm, vmodel, self.meter, entail_model=emodel)
+                sp.update(output={"core_failed": v.core_failed, "claims": len(v.claims)})
             retries = int(self.ver_cfg.get("retries", 1))
             tries = 0
             while v.core_failed and tries < retries:

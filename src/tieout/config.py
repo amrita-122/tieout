@@ -38,7 +38,11 @@ class Settings(BaseSettings):
     ask_burst: int = 5
     ask_max_tokens: int = 120_000
     guard_advice: bool = True
-    ask_cache: bool = True  # used when no index version is active
+    ask_cache: bool = True
+    # Tracing (obs/trace.py): off unless both keys are set; host per OPEN_QUESTIONS #35
+    langfuse_public_key: str | None = None
+    langfuse_secret_key: str | None = None
+    langfuse_host: str | None = None  # used when no index version is active
 
     generation_model: str = "claude-haiku-5-5"
     judge_model: str = "claude-sonnet-5-5"

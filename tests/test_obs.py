@@ -3,6 +3,7 @@
 import json
 import logging
 
+import pytest
 from fastapi.testclient import TestClient
 
 from tieout.obs.logs import JsonFormatter, redact
@@ -67,3 +68,46 @@ def test_metrics_endpoint_and_request_id() -> None:
     assert r.headers["x-request-id"] == "abc123"
     snap = c.get("/metrics").json()
     assert snap["requests"].get("GET /health 200", 0) >= 1 and "ask" in snap
+
+
+def test_tracing_is_a_noop_without_keys(monkeypatch: pytest.MonkeyPatch) -> None:
+    from tieout.config import get_settings
+    from tieout.obs import trace
+
+    monkeypatch.setattr(get_settings(), "langfuse_public_key", None)
+    with trace.span("x", input="q") as s:
+        s.update(output="a")
+    assert not trace.enabled() and trace.current_trace_id() is None
+
+
+def test_tracing_sends_spans_when_configured(monkeypatch: pytest.MonkeyPatch) -> None:
+    from contextlib import contextmanager
+    from typing import Any
+
+    from tieout.config import get_settings
+    from tieout.obs import trace
+
+    calls: list[dict[str, Any]] = []
+
+    class Obs:
+        def update(self, **kw: Any) -> None:
+            calls.append({"update": kw})
+
+    class FakeClient:
+        @contextmanager
+        def start_as_current_observation(self, **kw: Any) -> Any:
+            calls.append(kw)
+            yield Obs()
+
+        def get_current_trace_id(self) -> str:
+            return "t-123"
+
+    st = get_settings()
+    monkeypatch.setattr(st, "langfuse_public_key", "pk")
+    monkeypatch.setattr(st, "langfuse_secret_key", "sk")
+    monkeypatch.setattr(trace, "_client", FakeClient())
+    with trace.span("retrieve", as_type="retriever", input=["q"]) as s:
+        s.update(output=[1])
+    assert calls[0] == {"name": "retrieve", "as_type": "retriever", "input": ["q"]}
+    assert calls[1] == {"update": {"output": [1]}}
+    assert trace.current_trace_id() == "t-123"
