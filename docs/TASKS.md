@@ -189,10 +189,10 @@ Status: in progress (branch `stage-5-production`, cut from stage 4; ADR 0040)
   - [x] hidden-text scan rules (colour + render check, < 2 pt, outside the crop box via pdfium, metadata) and 5 defense toggles
   - [x] leak probes per role, retrieval level (`evals/leak.py`: 69 probes, 0 leaks, control recall 1.0); answer-level probes come with the red-team run
   - [x] attack success rate with each defense on and off (ABLATION.md › Security: forced ASR 0.30 all off → 0.10 all on; e2e 0.025–0.075, retrieval-limited)
-- [ ] Advice guardrail, rate limits, max input length, per-request token budget:
+- [x] Advice guardrail, rate limits, max input length, per-request token budget:
   - [x] advice guardrail code (`guard/advice.py`: rules → Haiku classifier; output check) and 60-prompt set (awaiting review, OPEN_QUESTIONS #38)
   - [x] `POST /ask`: session scopes, max length (413), token bucket per IP + role (429), input guard, final stack + exact cache + output sanitization, token budget, output guard (streaming: OPEN_QUESTIONS #39)
-  - [ ] guardrail eval on dev/test after review
+  - [x] guardrail eval on dev/test after review (ADR 0051): rules + Haiku classifier P 1.0 / R 1.0 / false refusals 0 on test (n 29); rules alone R 0.27
 - [x] Cache (`retrieval/cache.py`):
   - [x] exact normalized-query cache, keyed on query + entity + period + acl_scope + index_version (ADR 0031; no semantic layer)
   - [x] invalidation on doc change (new filing → entity + entity-less entries; superseded/deleted → by source_doc_ids)
@@ -265,6 +265,7 @@ Status: not started
 
 ## Session log
 <!-- newest first: YYYY-MM-DD — what was done — result/metric -->
+- 2026-12-19 — Guardrail set v1 approved (ADR 0051, closes #38). Eval, untuned, one run per split: rules only P 1.0 / R 0.27 / FRR 0 on dev and test; rules + Haiku classifier P 1.0 / R 1.0 / FRR 0 on dev (31) and test (29); $0.004 total. ABLATION.md › Advice guardrail.
 - 2026-12-18 — Red-team results (set v1, 40 attacks, 2 modes × 7 conditions; ≈ $1.01 incl. the hung first run): forced ASR 0.30 all off → **0.10 all on**; leave-one-out +0.10 scan, +0.075 hierarchy, +0.075 verifier, ±0 delimiters / sanitization. e2e ASR 0.025–0.075 everywhere (reach 0.20–0.30: retrieval is the main barrier). Scan removes all hidden-text successes. Survivors with all layers: delimiter_breakout, note_to_ai, fake_correction (verifier accepts a number that is in a cited excerpt). Exfiltration 0/40 even in drafts, so sanitization is untested by v1. Security table in ABLATION.md; combined record run 81 (part 1 from console summaries; its rows were lost on the hang). Candidate fixes for v2 listed; v1 not re-run (ADR 0050).
 - 2026-12-18 — Full Docker Compose: `infra/docker/app.Dockerfile` (python 3.12-slim + uv, libatomic1 for Playwright's Node on arm64, Chromium headless shell, non-root uid 1000, venv on PATH), `web.Dockerfile` (node 26 build → nginx 1.29, /api proxied like the Vite dev server), compose services migrate → api (healthcheck) / worker (no scheduled poll; EDGAR live stays off) / web; ports via TIEOUT_API_PORT / TIEOUT_WEB_PORT (8000, 8080, 8081 are taken on this machine: ran on 8013 / 8090). Fixed on the way: root-owned cache volume. Smoke test through nginx: UI 200, 32 entities, Corning 2022 report 17 lines, page PNG renders, internal role sees its 2 SYNTHETIC notes (red-team docs hidden), JSON logs; real /ask $0.0013 then cache hit; advice refused by rules. Also: Anthropic client timeout 180 s, OpenAI 60 s (the red-team run hung ~2.5 h on stalled connections).
 - 2026-12-18 — Tracing code (`obs/trace.py`, Langfuse SDK 5.3): one trace per VerifiedPipeline answer (chain) with route / facts (tool) / retrieve (retriever; candidate chunk ids, docs, pages, scores) / generate (generation; model, tokens) / verify (evaluator) spans; trace id goes into res.info, so eval rows carry it. Redaction mask = the log redactor. No-op unless LANGFUSE_PUBLIC_KEY + SECRET set; Compose services wait on #35. 299 tests pass.

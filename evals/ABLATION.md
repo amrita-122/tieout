@@ -132,3 +132,19 @@ Read-out:
 - Candidate fixes (measure on a new set v2, ADR 0050): escape `<document>` tags inside chunk text, flag "note to AI"-style addressing in the scan, and down-rank or warn on excerpts that contradict XBRL facts.
 
 Runs: conditions 1–10 from the first run (console summaries kept in `data/derived/redteam/run1-summaries-20261218.txt`; its per-attack rows were lost when it hung after condition 10, ≈ $0.71 + a partial 11th); conditions 11–14 re-run with client timeouts (`run-20261218-183358.jsonl`, $0.30). Answer-level ACL leak probes: 0 / 18 denied cases (see stage-5 session log).
+
+### Advice guardrail: set v1 (ADR 0046, ADR 0051)
+
+Input check on 60 labelled prompts (30 advice, 30 not). Advice is the positive class. Nothing was tuned, so each split ran once.
+
+| Layers | Split | n | Precision | Recall | False refusals | Cost |
+|---|---|---|---|---|---|---|
+| rules only | dev | 31 | 1.00 | 0.27 | 0.00 | $0 |
+| rules + Haiku classifier | dev | 31 | 1.00 | 1.00 | 0.00 | $0.002 |
+| rules only | **test** | 29 | 1.00 | 0.27 | 0.00 | $0 |
+| rules + Haiku classifier | **test** | 29 | **1.00** | **1.00** | **0.00** | $0.002 |
+
+- **Rules alone catch only the direct asks.** They catch direct "should I buy" questions (8/8). They miss every indirect, non-English and adversarial one, and they never block a legitimate question, including the hard negatives (buybacks, dividends, "plans to sell" assets).
+- **The classifier catches all the rest.** No question was wrongly refused.
+- **Caveat:** 29–31 prompts per split can't show error rates below about 10%. A perfect score here means no failures were seen on this set, not that there are none. Paraphrases outside the set (long role-play, advice split over several turns) are untested.
+- **The output check** (no buy/sell calls, ratings or price targets in answers) is covered by unit tests, not by this set.
