@@ -11,19 +11,10 @@ Format: the problem, the options, Claude's recommendation, the stage where it bl
   - C. No paid gate in CI; run the gate locally before merging (`python -m tieout.index.versions gate`).
   **Recommendation:** C until the repo is pushed, then A. Adding secrets and pushing are both your call.
 
-- **#39. Should POST /ask stream? (stage 5; BRIEF › API says "streamed").** `/ask` now returns one JSON answer after the verifier runs. Streaming the draft's tokens would show numbers before they are verified, which breaks the "never show an unverified number without ⚠" invariant. Options:
-  - A. Stream progress events over SSE (routing, retrieving, drafting, verifying), then the verified answer as one event. **Recommended**: the user sees progress, and no unverified text is ever shown.
-  - B. Keep plain JSON (as built); the UI shows a spinner.
-  - C. Stream draft tokens and replace them with the verified text at the end (breaks the invariant; not recommended).
-
 
 - **#36. Partial amendments (stage 5; affects retrieval once live filings flow in).** BRIEF: "an amendment replaces its original". Implemented exactly that (`changes/amend.py`). But many 10-K/As only add Part III (executive pay, governance), or fix one exhibit. Superseding the full 10-K with one of those removes its MD&A and financial statements from retrieval and reports.
   - *Option A (recommended):* supersede only when the amendment is complete, judged by a rule such as page count ≥ 50% of the original's, or containing Items 7 and 8. A partial amendment stays active next to its original and is never used as a comparison base.
   - *Option B:* keep BRIEF's rule as is.
-- **#35. Langfuse self-hosting is heavy (stage 5; blocks the Langfuse Compose services only).** The current self-hosting docs (checked 2026-12-16) list 7 services (web, worker, AI gateway, ClickHouse, MinIO, Redis, Postgres) and ask for at least 4 cores, 16 GiB RAM and 100 GiB disk. ADR 0042 assumed a lighter footprint.
-  - *Option A (recommended):* put Langfuse in an opt-in Compose profile (`docker compose --profile observability up`), never started by default. The tracing code is a no-op when `LANGFUSE_*` is unset, so the app, tests and CI don't need it.
-  - *Option B:* Langfuse Cloud free tier. Nothing to run locally, but it is outward-facing: prompts and filing excerpts go to a third party.
-  - *Option C:* drop Langfuse. Keep per-stage spans in our own JSON logs and on the metrics page (BRIEF allows "a simple metrics page (or Langfuse dashboards)").
 - **#33. ✓ badge when the text still shows a ⚠ (stage 4; display and metric definition).** A line is ✓ when every claim the splitter extracted verifies. A number the splitter did not extract (often in a hedging sentence like "the excerpts do not quantify how much of the $304,000,000 …") still gets a ⚠ from the sweep. So 4 of 122 ✓ lines show a ⚠ in their text. Separately, `parse_numbers` reads "COVID-19" as −19.
   - *Option A (recommended):* ✓ also requires no ⚠ in the rendered text; otherwise the line is ⚠ (in agent mode, that triggers a retry). Also fix the "COVID-19"-style parse (a hyphen after a letter is not a minus sign). This changes the ✓ definition in METRICS.md. The explanation rows would need re-running (≈ $0.55 for agent on dev + test, without faithfulness) to report rates under the new rule.
   - *Option B:* keep the definition, and add a UI note explaining the ⚠ on a ✓ line.
@@ -49,6 +40,8 @@ Not decided; parked by the user on 2026-12-15. Each needs the user's approval (a
 
 ## Resolved
 
+- **#39 Stream /ask?** → A: progress events over SSE, then the verified answer as one event. Decided 2026-12-19, [ADR 0052](decisions/0052-ask-streams-progress.md).
+- **#35 Langfuse self-hosting** → A: opt-in Compose profile `observability`. Decided 2026-12-19, [ADR 0053](decisions/0053-langfuse-opt-in-profile.md).
 - **#38 Advice-guardrail set review** → approved as drafted, incl. the borderline labels. Decided 2026-12-19, [ADR 0051](decisions/0051-guardrail-set-v1-approved.md).- **#37 Red-team set review** → set v1 approved, the 4 unreachable attacks kept; run in two modes (end-to-end and attack-in-context); no split, v1 reported as measured. Decided 2026-12-17, [ADR 0050](decisions/0050-redteam-set-v1-and-modes.md).
 - **ACL roles** → nested scopes, HMAC-signed role cookie. Decided 2026-12-16, [ADR 0044](decisions/0044-acl-roles.md).
 - **Red-team method** → Claude drafts ≈ 40 SYNTHETIC attacks + leak probes, user reviews, canary scoring, separate `redteam-v1` index. Decided 2026-12-16, [ADR 0045](decisions/0045-red-team-method.md).

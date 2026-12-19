@@ -10,7 +10,9 @@ POST /session/role is the role switcher.
 
 from __future__ import annotations
 
+import json
 import logging
+import threading
 import time
 import uuid
 from collections.abc import AsyncIterator, Iterator
@@ -18,10 +20,11 @@ from contextlib import asynccontextmanager
 from datetime import date
 from decimal import Decimal
 from pathlib import Path
+from queue import Queue
 from typing import Annotated, Any
 
 from fastapi import Depends, FastAPI, HTTPException, Request, Response
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, StreamingResponse
 from pydantic import BaseModel
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
@@ -32,6 +35,7 @@ from tieout.config import get_settings
 from tieout.db import ChangeRow, ChunkRow, DocumentRow, EntityRow, PageRow, session_factory
 from tieout.guard.limits import BudgetExceeded, BudgetMeter, TokenBucket
 from tieout.index.versions import REDTEAM_DOC_TYPE
+from tieout.obs import progress
 from tieout.obs.metrics import METRICS
 
 BADGES = {"verified": "✓", "unverified": "⚠", "unexplained": "—", "pending": "·"}
@@ -337,6 +341,7 @@ def entity_documents(entity_id: int, s: DB, sc: Scopes) -> list[Filing]:
         .where(
             DocumentRow.entity_id == entity_id,
             DocumentRow.acl_scope.in_(sc),
+            DocumentRow.status != "deleted",  # superseded filings stay listed (marked)
             DocumentRow.doc_type != REDTEAM_DOC_TYPE,  # eval-only documents (ADR 0045)
         )
         .order_by(DocumentRow.period_end.desc().nulls_last())
@@ -585,22 +590,66 @@ def ask_limiter() -> TokenBucket:
 def ask(
     body: AskIn,
     request: Request,
-    response: Response,
     role: Role,
     sc: Scopes,
     factory: Annotated[AskFactory, Depends(ask_factory)],
     limiter: Annotated[TokenBucket, Depends(ask_limiter)],
-) -> AskOut:
+) -> Any:
+    """JSON by default; with `Accept: text/event-stream`, Server-Sent Events: progress
+    events (stage names only), then the verified answer as one event (ADR 0052)."""
     t0 = time.perf_counter()
-    try:
-        out = _ask(body, request, response, role, sc, factory, limiter)
-    except HTTPException:
-        raise
-    except Exception:
-        METRICS.record_ask(
-            outcome="error", cached=False, cost_usd=0.0, seconds=time.perf_counter() - t0
+    q = _precheck(body, request, role, limiter)  # 422 / 413 / 429 before any stream
+    if "text/event-stream" in request.headers.get("accept", ""):
+        return StreamingResponse(
+            _stream(q, sc, factory, role, request, t0),
+            media_type="text/event-stream",
+            headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
         )
+    try:
+        out = _answer(q, sc, factory)
+    except Exception:
+        _failed(t0)
         raise
+    _finish(out, role, request, t0)
+    return out
+
+
+def _sse(event: str, data: Any) -> str:
+    return f"event: {event}\ndata: {json.dumps(data, default=str)}\n\n"
+
+
+def _stream(
+    q: str, sc: tuple[str, ...], factory: AskFactory, role: str, request: Request, t0: float
+) -> Iterator[str]:
+    events: Queue[tuple[str, Any] | None] = Queue()
+
+    def work() -> None:
+        tok = progress.listen(lambda stage: events.put(("progress", {"stage": stage})))
+        try:
+            out = _answer(q, sc, factory)
+            _finish(out, role, request, t0)
+            events.put(("answer", out.model_dump()))
+        except Exception:  # noqa: BLE001 - reported as an event; details stay in the log
+            _failed(t0)
+            log.exception("ask stream failed")
+            events.put(("error", {"detail": "internal error"}))
+        finally:
+            progress.reset(tok)
+            events.put(None)
+
+    threading.Thread(target=work, daemon=True).start()
+    while (item := events.get()) is not None:
+        yield _sse(*item)
+    yield _sse("done", {})
+
+
+def _failed(t0: float) -> None:
+    METRICS.record_ask(
+        outcome="error", cached=False, cost_usd=0.0, seconds=time.perf_counter() - t0
+    )
+
+
+def _finish(out: AskOut, role: str, request: Request, t0: float) -> None:
     outcome = (
         "budget"
         if out.guard == "budget"
@@ -624,21 +673,9 @@ def ask(
             "request_id": getattr(request.state, "request_id", None),
         },
     )
-    return out
 
 
-def _ask(
-    body: AskIn,
-    request: Request,
-    response: Response,
-    role: Role,
-    sc: Scopes,
-    factory: Annotated[AskFactory, Depends(ask_factory)],
-    limiter: Annotated[TokenBucket, Depends(ask_limiter)],
-) -> AskOut:
-    from tieout.guard.advice import check_input, check_output
-    from tieout.pipelines.router import REFUSAL
-
+def _precheck(body: AskIn, request: Request, role: str, limiter: TokenBucket) -> str:
     st = get_settings()
     q = body.question.strip()
     if not q:
@@ -648,9 +685,18 @@ def _ask(
     ok, wait = limiter.allow(f"{request.client.host if request.client else '-'}|{role}")
     if not ok:
         raise HTTPException(429, "too many questions; slow down", {"Retry-After": f"{wait:.0f}"})
+    return q
+
+
+def _answer(q: str, sc: tuple[str, ...], factory: AskFactory) -> AskOut:
+    from tieout.guard.advice import check_input, check_output
+    from tieout.pipelines.router import REFUSAL
+
+    st = get_settings()
     meter = BudgetMeter(max_tokens=st.ask_max_tokens)
     try:
         if st.guard_advice:
+            progress.emit("guard")
             g = check_input(q, factory.llm, factory.guard_model(), meter)
             if g.blocked:
                 return AskOut(

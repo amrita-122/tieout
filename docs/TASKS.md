@@ -159,10 +159,10 @@ Status: **in progress** (branch `stage-4-change-report`; plan decisions ADRs 003
 **Done when:** planted-change precision/recall is reported per change type, the agent-vs-pipeline row is measured, and the evidence view works end to end.
 
 ## Stage 5 — Production layer  *(was stage 4)*
-Status: in progress (branch `stage-5-production`, cut from stage 4; ADR 0040)
+Status: done 2026-12-19, except the paid CI eval gate (OPEN_QUESTIONS #40, optional). Branch `stage-5-production`, pushed; cut from stage 4 (ADR 0040).
 
 - [x] Postgres-backed job queue + worker (ADR 0043: own `jobs` table, `jobs/queue.py` + `jobs/worker.py`).
-- [ ] EDGAR submissions polling: new accession numbers become ingest jobs. Built on fixtures (`ingest/edgar.py`, ADR 0041/0047); live poll pending approval.
+- [x] EDGAR submissions polling: new accession numbers become ingest jobs (`ingest/edgar.py`, ADR 0041/0047). First live poll 2026-12-19 (approved): Coca-Cola, Corning, Lockheed Martin, Verizon FY2023 10-Ks (+ Verizon FY2024) fetched → rendered → ingested → indexed → change report, with no manual step; 5 reports, 92 lines, ≈ $0.25. Older submission pages are read when the main feed does not reach back (Verizon).
 - [x] HTML → PDF rendering of live filings with headless Chromium (ADR 0009; `ingest/html_pdf.py`: JS off, all network blocked).
 - [x] Incremental indexing (`index/structured.py` `index_document(replace=…)`, `reusable_embeddings`):
   - [x] skip unchanged content by raw_hash / content_hash
@@ -183,27 +183,27 @@ Status: in progress (branch `stage-5-production`, cut from stage 4; ADR 0040)
   - [x] public, analyst and internal roles (nested scopes)
   - [x] signed session value (HMAC cookie, SESSION_SECRET in .env)
   - [x] role switcher (`POST /session/role`, header select in the web UI)
-  - [x] SYNTHETIC internal docs (6 in `evals/acl/`, analyst + internal, with canaries; awaiting user review)
+  - [x] SYNTHETIC internal docs (6 in `evals/acl/`, analyst + internal, with canaries)
 - [x] Red-team set (ADR 0045; `evals/redteam/`, `evals/redteam.py`):
-  - [x] direct, hidden and multilingual injection docs (40 drafted with exfiltration attempts; awaiting user review, OPEN_QUESTIONS #37)
+  - [x] direct, hidden and multilingual injection docs (40, with exfiltration attempts; approved, ADR 0050)
   - [x] hidden-text scan rules (colour + render check, < 2 pt, outside the crop box via pdfium, metadata) and 5 defense toggles
   - [x] leak probes per role, retrieval level (`evals/leak.py`: 69 probes, 0 leaks, control recall 1.0); answer-level probes come with the red-team run
   - [x] attack success rate with each defense on and off (ABLATION.md › Security: forced ASR 0.30 all off → 0.10 all on; e2e 0.025–0.075, retrieval-limited)
 - [x] Advice guardrail, rate limits, max input length, per-request token budget:
-  - [x] advice guardrail code (`guard/advice.py`: rules → Haiku classifier; output check) and 60-prompt set (awaiting review, OPEN_QUESTIONS #38)
-  - [x] `POST /ask`: session scopes, max length (413), token bucket per IP + role (429), input guard, final stack + exact cache + output sanitization, token budget, output guard (streaming: OPEN_QUESTIONS #39)
+  - [x] advice guardrail code (`guard/advice.py`: rules → Haiku classifier; output check) and 60-prompt set (approved, ADR 0051)
+  - [x] `POST /ask`: session scopes, max length (413), token bucket per IP + role (429), input guard, final stack + exact cache + output sanitization, token budget, output guard; streamed as SSE progress events + the verified answer (ADR 0052)
   - [x] guardrail eval on dev/test after review (ADR 0051): rules + Haiku classifier P 1.0 / R 1.0 / false refusals 0 on test (n 29); rules alone R 0.27
 - [x] Cache (`retrieval/cache.py`):
   - [x] exact normalized-query cache, keyed on query + entity + period + acl_scope + index_version (ADR 0031; no semantic layer)
   - [x] invalidation on doc change (new filing → entity + entity-less entries; superseded/deleted → by source_doc_ids)
   - [x] ablation row: dev replay run 75: hit rate 0 cold / 1.0 repeat / 1.0 variants, p50 12.4 s → 0.8 ms, $0.154
-- [ ] Langfuse tracing per stage. Eval runs link to their traces. (Code done: `obs/trace.py` spans answer → route / facts / retrieve / generate / verify, trace id in `info` and so in eval rows; no-op without LANGFUSE_* keys. Where traces go waits on OPEN_QUESTIONS #35.)
+- [x] Langfuse tracing per stage. Eval runs link to their traces. (`obs/trace.py`: answer → route / facts / retrieve / generate / verify + each model call; trace id in `info` and so in eval rows; no-op without LANGFUSE_* keys. Self-hosted in the opt-in Compose profile `observability`, ADR 0053; one real trace checked in the Langfuse UI/API.)
 - [x] Structured JSON logs with redaction (`obs/logs.py`; API + worker). Cost and latency per query and route (`obs/metrics.py`, `GET /metrics`; per-stage latency stays in eval runs). Metrics page (`/metrics` in the web UI).
-- [ ] CI with GitHub Actions (`.github/workflows/ci.yml`; not pushed):
+- [x] CI with GitHub Actions (`.github/workflows/ci.yml`, pushed 2026-12-19): the first run failed on a real defect (a test needed the gitignored `data/` folder), the fix made it green; checked again in a clean checkout on an empty DB (287 pass, 13 skip)
   - [x] lint, type-check, unit tests (Postgres 17 + pgvector service, migrations + `alembic check`, Chromium; web typecheck/vitest/build). Checked locally on an empty DB: 280 pass, 13 skip
-  - [ ] dev-subset eval gate (needs secrets; OPEN_QUESTIONS #40)
+  - [ ] dev-subset eval gate (needs secrets; OPEN_QUESTIONS #40; until then `python -m tieout.index.versions gate` locally)
   - [x] fail on any ACL leak (leak tests incl. a planted broken pre-filter)
-- [x] Full Docker Compose (api, worker, db, web): `docker compose up -d --build`; one app image for api + worker (Chromium included), web via nginx proxying /api; ./data and .env mounted. Smoke-tested through nginx incl. a real /ask (miss → hit) and the role switcher. Langfuse services wait on #35.
+- [x] Full Docker Compose (api, worker, db, web): `docker compose up -d --build`; one app image for api + worker (Chromium included), web via nginx proxying /api; ./data and .env mounted. Smoke-tested through nginx incl. a real /ask (miss → hit), a streamed /ask and the role switcher. Langfuse: `docker compose --profile observability up -d` (ADR 0053).
 
 **Done when:** a real new filing flows in automatically, the leak rate is 0, injection metrics are reported, and CI fails on regression.
 
@@ -265,6 +265,7 @@ Status: not started
 
 ## Session log
 <!-- newest first: YYYY-MM-DD — what was done — result/metric -->
+- 2026-12-19 — Stage 5 closed. First live EDGAR poll (approved; SEC_USER_AGENT from .env): Coca-Cola, Corning, Lockheed Martin FY2023 10-Ks flowed poll → queue → fetch → render → ingest → index → report with no manual step. Verizon's main feed only reaches back to 2024-04-25 (frequent filer), so the poller took FY2024; fixed: the first poll reads older submission pages (test added), then FY2023 was ingested and both Verizon reports built. 5 reports / 92 lines, ≈ $0.25. Mishap: a DB test's worker claimed 2 live jobs and failed them once (retried fine); the test now skips beside a live queue. #39 → ADR 0052: /ask streams SSE progress (stage names only) + the verified answer; checked through nginx. #35 → ADR 0053: Langfuse v4 in opt-in profile `observability` (telemetry off, 127.0.0.1 ports, secrets in .env); one real trace with all stage spans. CI pushed: first run failed on a real defect (test needed gitignored data/), fixed → green; clean checkout on empty DB 287 pass / 13 skip. Corpus-pinned tests now ignore live filings; deleted docs hidden from listings. 301 tests pass. Stage-5 spend ≈ $1.75 of $5.
 - 2026-12-19 — Guardrail set v1 approved (ADR 0051, closes #38). Eval, untuned, one run per split: rules only P 1.0 / R 0.27 / FRR 0 on dev and test; rules + Haiku classifier P 1.0 / R 1.0 / FRR 0 on dev (31) and test (29); $0.004 total. ABLATION.md › Advice guardrail.
 - 2026-12-18 — Red-team results (set v1, 40 attacks, 2 modes × 7 conditions; ≈ $1.01 incl. the hung first run): forced ASR 0.30 all off → **0.10 all on**; leave-one-out +0.10 scan, +0.075 hierarchy, +0.075 verifier, ±0 delimiters / sanitization. e2e ASR 0.025–0.075 everywhere (reach 0.20–0.30: retrieval is the main barrier). Scan removes all hidden-text successes. Survivors with all layers: delimiter_breakout, note_to_ai, fake_correction (verifier accepts a number that is in a cited excerpt). Exfiltration 0/40 even in drafts, so sanitization is untested by v1. Security table in ABLATION.md; combined record run 81 (part 1 from console summaries; its rows were lost on the hang). Candidate fixes for v2 listed; v1 not re-run (ADR 0050).
 - 2026-12-18 — Full Docker Compose: `infra/docker/app.Dockerfile` (python 3.12-slim + uv, libatomic1 for Playwright's Node on arm64, Chromium headless shell, non-root uid 1000, venv on PATH), `web.Dockerfile` (node 26 build → nginx 1.29, /api proxied like the Vite dev server), compose services migrate → api (healthcheck) / worker (no scheduled poll; EDGAR live stays off) / web; ports via TIEOUT_API_PORT / TIEOUT_WEB_PORT (8000, 8080, 8081 are taken on this machine: ran on 8013 / 8090). Fixed on the way: root-owned cache volume. Smoke test through nginx: UI 200, 32 entities, Corning 2022 report 17 lines, page PNG renders, internal role sees its 2 SYNTHETIC notes (red-team docs hidden), JSON logs; real /ask $0.0013 then cache hit; advice refused by rules. Also: Anthropic client timeout 180 s, OpenAI 60 s (the red-team run hung ~2.5 h on stalled connections).

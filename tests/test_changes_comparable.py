@@ -79,12 +79,22 @@ def test_52_53_week_years_count_as_consecutive() -> None:
 
 @pytest.mark.db
 def test_corpus_has_the_16_adr_0035_pairs() -> None:
+    from sqlalchemy import select
+
     from tieout.changes.comparable import report_pairs
-    from tieout.db import session_factory
+    from tieout.db import DocumentRow, session_factory
 
     try:
         with session_factory()() as s:
-            got = report_pairs(s)
+            live = set(
+                s.scalars(
+                    select(DocumentRow.id).where(
+                        DocumentRow.source_url.like("https://www.sec.gov/Archives/%")
+                    )
+                )
+            )
+            # the ADR 0035 set is corpus-to-corpus; live EDGAR filings add pairs on top
+            got = [(n, o) for n, o in report_pairs(s) if n.id not in live and o.id not in live]
     except OperationalError:
         pytest.skip("local Postgres not running")
     if not got:

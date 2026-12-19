@@ -5,7 +5,7 @@ from collections.abc import Iterator
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import select
+from sqlalchemy import select, text
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
 
@@ -33,6 +33,12 @@ def session() -> Iterator[Session]:
 
 @pytest.fixture
 def client(session: Session) -> Iterator[TestClient]:
+    # pin to the FinanceBench corpus: hide live-ingested filings (EDGAR, stage 5) inside
+    # this test's transaction, which is rolled back
+    session.execute(
+        text("update documents set status = 'deleted' where source_url like :u"),
+        {"u": "https://www.sec.gov/Archives/%"},
+    )
     corning = session.scalar(select(DocumentRow).where(DocumentRow.title == "CORNING_2022_10K"))
     if (
         corning is None

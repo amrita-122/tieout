@@ -12,6 +12,7 @@ from contextlib import contextmanager
 from typing import Any
 
 from tieout.config import get_settings
+from tieout.obs import progress
 from tieout.obs.logs import _clean
 
 _client: Any = None
@@ -45,6 +46,7 @@ class _Noop:
 @contextmanager
 def span(name: str, as_type: str = "span", **fields: Any) -> Iterator[Any]:
     """`with span("retrieve", input=q) as s: ...; s.update(output=...)`."""
+    progress.emit(name)
     if not enabled():
         yield _Noop()
         return

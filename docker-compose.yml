@@ -3,7 +3,10 @@
 #   docker compose up -d --build            # full app: db, migrate, api, worker, web
 # The full app reads .env (keys, SEC user agent, SESSION_SECRET) and mounts ./data, so
 # the existing corpus, units and page renders are used as they are.
-# Langfuse services wait on OPEN_QUESTIONS #35.
+# Tracing UI (ADR 0053), opt-in, never started by default:
+#   docker compose --profile observability up -d     # Langfuse on http://localhost:3100
+# Follows Langfuse's official compose (v4), without the optional AI gateway; telemetry
+# to Langfuse is off; ports bind to 127.0.0.1; secrets are LF_* in .env.
 
 x-app: &app
   build:
@@ -18,6 +21,45 @@ x-app: &app
   volumes:
     - ./data:/app/data
     - model-cache:/home/tieout/.cache
+
+x-langfuse-env: &lf-env
+  NEXTAUTH_URL: http://localhost:3100
+  NEXTAUTH_SECRET: ${LF_NEXTAUTH_SECRET:-}
+  DATABASE_URL: postgresql://postgres:${LF_DB_PASSWORD:-}@lf-postgres:5432/postgres
+  SALT: ${LF_SALT:-}
+  ENCRYPTION_KEY: ${LF_ENCRYPTION_KEY:-}
+  TELEMETRY_ENABLED: "false"
+  LANGFUSE_ENABLE_EXPERIMENTAL_FEATURES: "false"
+  CLICKHOUSE_MIGRATION_URL: clickhouse://lf-clickhouse:9000
+  CLICKHOUSE_URL: http://lf-clickhouse:8123
+  CLICKHOUSE_USER: clickhouse
+  CLICKHOUSE_PASSWORD: ${LF_CLICKHOUSE_PASSWORD:-}
+  CLICKHOUSE_CLUSTER_ENABLED: "false"
+  LANGFUSE_S3_EVENT_UPLOAD_BUCKET: langfuse
+  LANGFUSE_S3_EVENT_UPLOAD_REGION: auto
+  LANGFUSE_S3_EVENT_UPLOAD_ACCESS_KEY_ID: minio
+  LANGFUSE_S3_EVENT_UPLOAD_SECRET_ACCESS_KEY: ${LF_MINIO_PASSWORD:-}
+  LANGFUSE_S3_EVENT_UPLOAD_ENDPOINT: http://lf-minio:9000
+  LANGFUSE_S3_EVENT_UPLOAD_FORCE_PATH_STYLE: "true"
+  LANGFUSE_S3_EVENT_UPLOAD_PREFIX: events/
+  LANGFUSE_S3_MEDIA_UPLOAD_BUCKET: langfuse
+  LANGFUSE_S3_MEDIA_UPLOAD_REGION: auto
+  LANGFUSE_S3_MEDIA_UPLOAD_ACCESS_KEY_ID: minio
+  LANGFUSE_S3_MEDIA_UPLOAD_SECRET_ACCESS_KEY: ${LF_MINIO_PASSWORD:-}
+  LANGFUSE_S3_MEDIA_UPLOAD_ENDPOINT: http://lf-minio:9000
+  LANGFUSE_S3_MEDIA_UPLOAD_FORCE_PATH_STYLE: "true"
+  LANGFUSE_S3_MEDIA_UPLOAD_PREFIX: media/
+  LANGFUSE_S3_BATCH_EXPORT_ENABLED: "false"
+  REDIS_HOST: lf-redis
+  REDIS_PORT: "6379"
+  REDIS_AUTH: ${LF_REDIS_PASSWORD:-}
+  REDIS_TLS_ENABLED: "false"
+
+x-langfuse-deps: &lf-deps
+  lf-postgres: {condition: service_healthy}
+  lf-clickhouse: {condition: service_healthy}
+  lf-minio: {condition: service_healthy}
+  lf-redis: {condition: service_healthy}
 
 services:
   db:
@@ -78,6 +120,110 @@ services:
       - "${TIEOUT_WEB_PORT:-8080}:80"
     restart: unless-stopped
 
+  lf-worker:
+    profiles: [observability]
+    image: docker.langfuse.com/langfuse/langfuse-worker:${LANGFUSE_IMAGE_TAG:-4}
+    restart: unless-stopped
+    depends_on: *lf-deps
+    environment: *lf-env
+
+  lf-web:
+    profiles: [observability]
+    image: docker.langfuse.com/langfuse/langfuse:${LANGFUSE_IMAGE_TAG:-4}
+    restart: unless-stopped
+    depends_on: *lf-deps
+    ports:
+      - "127.0.0.1:3100:3000"
+    environment:
+      <<: *lf-env
+      LANGFUSE_S3_MEDIA_UPLOAD_ENDPOINT: http://localhost:9190
+      LANGFUSE_S3_MEDIA_UPLOAD_INTERNAL_ENDPOINT: http://lf-minio:9000
+      # first start creates one org / project / user, so the app's keys work at once
+      LANGFUSE_INIT_ORG_ID: tieout
+      LANGFUSE_INIT_ORG_NAME: TieOut
+      LANGFUSE_INIT_PROJECT_ID: tieout
+      LANGFUSE_INIT_PROJECT_NAME: TieOut
+      LANGFUSE_INIT_PROJECT_PUBLIC_KEY: ${LF_INIT_PUBLIC_KEY:-}
+      LANGFUSE_INIT_PROJECT_SECRET_KEY: ${LF_INIT_SECRET_KEY:-}
+      LANGFUSE_INIT_USER_EMAIL: admin@tieout.local
+      LANGFUSE_INIT_USER_NAME: admin
+      LANGFUSE_INIT_USER_PASSWORD: ${LF_INIT_USER_PASSWORD:-}
+
+  lf-clickhouse:
+    profiles: [observability]
+    image: docker.io/clickhouse/clickhouse-server:26.3.62.3
+    restart: unless-stopped
+    user: "101:101"
+    environment:
+      CLICKHOUSE_DB: default
+      CLICKHOUSE_USER: clickhouse
+      CLICKHOUSE_PASSWORD: ${LF_CLICKHOUSE_PASSWORD:-}
+    volumes:
+      - lf-clickhouse-data:/var/lib/clickhouse
+      - lf-clickhouse-logs:/var/log/clickhouse-server
+    healthcheck:
+      test: wget --no-verbose --tries=1 --spider http://localhost:8123/ping || exit 1
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 1s
+
+  lf-minio:
+    profiles: [observability]
+    image: cgr.dev/chainguard/minio
+    restart: unless-stopped
+    entrypoint: sh
+    command: -c 'mkdir -p /data/langfuse && minio server --address ":9000" --console-address ":9001" /data'
+    environment:
+      MINIO_ROOT_USER: minio
+      MINIO_ROOT_PASSWORD: ${LF_MINIO_PASSWORD:-}
+    ports:
+      - "127.0.0.1:9190:9000"
+    volumes:
+      - lf-minio-data:/data
+    healthcheck:
+      test: ["CMD", "mc", "ready", "local"]
+      interval: 1s
+      timeout: 5s
+      retries: 5
+      start_period: 1s
+
+  lf-redis:
+    profiles: [observability]
+    image: docker.io/redis:7
+    restart: unless-stopped
+    command: --requirepass ${LF_REDIS_PASSWORD:-} --maxmemory-policy noeviction
+    volumes:
+      - lf-redis-data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 3s
+      timeout: 10s
+      retries: 10
+
+  lf-postgres:
+    profiles: [observability]
+    image: docker.io/postgres:17
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${LF_DB_PASSWORD:-}
+      POSTGRES_DB: postgres
+      TZ: UTC
+      PGTZ: UTC
+    volumes:
+      - lf-postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 3s
+      timeout: 3s
+      retries: 10
+
 volumes:
   pgdata:
   model-cache:
+  lf-clickhouse-data:
+  lf-clickhouse-logs:
+  lf-minio-data:
+  lf-redis-data:
+  lf-postgres-data:

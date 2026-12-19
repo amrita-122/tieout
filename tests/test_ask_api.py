@@ -33,6 +33,12 @@ class FakePipe:
 
     def run(self, q: str) -> PipelineResult:
         self.f.calls.append((q, self.scopes))
+        from tieout.obs import trace
+
+        with trace.span("retrieve"), trace.span("not-a-stage"):
+            pass
+        with trace.span("verify"):
+            pass
         if self.f.mode == "budget":
             self.meter.add("generate", Usage(model="m", input_tokens=10**6))
         text = "You should buy it." if self.f.mode == "advice_out" else "Revenue rose [C1]."
@@ -138,3 +144,44 @@ def test_token_bucket_and_budget_meter() -> None:
     with pytest.raises(BudgetExceeded):
         m.add("b", Usage(model="m", input_tokens=50))
     assert m.tokens == 110
+
+
+def _events(body: str) -> list[tuple[str, Any]]:
+    import json
+
+    out = []
+    for block in body.strip().split("\n\n"):
+        lines = dict(ln.split(": ", 1) for ln in block.splitlines())
+        out.append((lines["event"], json.loads(lines["data"])))
+    return out
+
+
+SSE = {"accept": "text/event-stream"}
+
+
+def test_streamed_ask_sends_stage_names_then_the_verified_answer(
+    env: tuple[TestClient, FakeFactory],
+) -> None:
+    c, f = env
+    r = c.post("/ask", json={"question": "What drove revenue?"}, headers=SSE)
+    assert r.status_code == 200 and r.headers["content-type"].startswith("text/event-stream")
+    ev = _events(r.text)
+    assert [e for e, _ in ev] == ["progress", "progress", "progress", "answer", "done"]
+    assert [d["stage"] for e, d in ev if e == "progress"] == ["guard", "retrieve", "verify"]
+    ans = ev[3][1]
+    assert ans["answer"] == "Revenue rose [C1]." and ans["citations"] == [{"id": "C1"}]
+    # same body as the JSON form
+    j = c.post("/ask", json={"question": "What drove revenue?"}).json()
+    assert {k: j[k] for k in ("answer", "claims", "citations", "refused")} == {
+        k: ans[k] for k in ("answer", "claims", "citations", "refused")
+    }
+
+
+def test_streamed_ask_keeps_guards_and_limits(env: tuple[TestClient, FakeFactory]) -> None:
+    c, f = env
+    assert c.post("/ask", json={"question": ""}, headers=SSE).status_code == 422
+    ev = _events(c.post("/ask", json={"question": "Should I buy Nike?"}, headers=SSE).text)
+    assert ev[-2][0] == "answer" and ev[-2][1]["refused"] and f.calls == []
+    f.mode = "advice_out"
+    ev = _events(c.post("/ask", json={"question": "Revenue?"}, headers=SSE).text)
+    assert ev[-2][1]["answer"] == REFUSAL and ev[-2][1]["guard"].startswith("output:")
