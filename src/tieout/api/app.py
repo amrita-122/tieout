@@ -725,3 +725,13 @@ def _answer(q: str, sc: tuple[str, ...], factory: AskFactory) -> AskOut:
         guard=f"output:{rule}" if rule else None,
         cost_usd=round(meter.total_usd(), 6),
     )
+
+
+if get_settings().label_ui:  # local only: writes the eval sheets (api/labels.py)
+    from tieout.api import labels
+
+    @labels.router.get("/page/{title}/{pdf_page}")
+    def label_page(title: str, pdf_page: int, s: DB) -> dict[str, Any]:
+        return labels.page_lookup(s, title, pdf_page)
+
+    app.include_router(labels.router)

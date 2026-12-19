@@ -139,7 +139,38 @@ export interface MetricsSnapshot {
   };
 }
 
+export type LabelSheetName = "numeric" | "risk";
+export type LabelRow = Record<string, string> & { _i: string; _done: string };
+export interface LabelSheet {
+  columns: string[];
+  editable: string[];
+  rows: LabelRow[];
+}
+
+async function saveLabel(
+  sheet: LabelSheetName,
+  i: number,
+  values: Record<string, string>,
+): Promise<LabelRow> {
+  const r = await fetch(`/api/label/${sheet}/${i}`, {
+    method: "PUT",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ values }),
+  });
+  if (!r.ok) {
+    const d = (await r.json().catch(() => ({}))) as { detail?: string };
+    throw new Error(d.detail ?? `save failed: ${r.status}`);
+  }
+  return (await r.json()) as LabelRow;
+}
+
 export const api = {
+  labelSheet: (sheet: LabelSheetName) => get<LabelSheet>(`/label/${sheet}`),
+  saveLabel,
+  labelPage: (title: string, page: number) =>
+    get<{ page_id: number; image_url: string }>(
+      `/label/page/${encodeURIComponent(title)}/${page}`,
+    ),
   metrics: () => get<MetricsSnapshot>("/metrics"),
   session: () => get<SessionInfo>("/session"),
   setRole,

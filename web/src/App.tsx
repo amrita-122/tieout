@@ -1,6 +1,7 @@
 import { Link, Route, Routes } from "react-router-dom";
 import { RoleSwitcher } from "./components/RoleSwitcher";
 import { EvidenceView } from "./pages/EvidenceView";
+import { Label } from "./pages/Label";
 import { Metrics } from "./pages/Metrics";
 import { Report } from "./pages/Report";
 import { Watchlist } from "./pages/Watchlist";
@@ -23,6 +24,7 @@ export function App() {
           <Route path="/reports/:docId" element={<Report />} />
           <Route path="/changes/:changeId" element={<EvidenceView />} />
           <Route path="/metrics" element={<Metrics />} />
+          <Route path="/label" element={<Label />} />
           <Route path="*" element={<p>Not found. <Link to="/">Back to the watchlist</Link></p>} />
         </Routes>
       </main>

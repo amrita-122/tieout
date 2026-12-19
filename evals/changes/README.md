@@ -4,6 +4,15 @@
 - `numeric_sheet.csv`: 112 rows = 16 pairs × 7 concepts. Hand-checked by the user.
 - `risk_sheet.csv`: risk-factor alignment for the 4 risk pairs. Hand-labelled by the user.
 
+## Labelling page (easiest)
+A local web page shows each value next to its PDF page and saves every click into these CSVs:
+
+```bash
+LABEL_UI=true uv run uvicorn tieout.api.app:app --port 8014              # terminal 1
+cd web && TIEOUT_API=http://127.0.0.1:8014 npx vite --port 5175 --bypass-lock   # terminal 2
+```
+Open http://localhost:5175/label. Use ← → to move, `u` for the next unlabelled row, and `o` / `n` for ok / n/a on the selected value. Set `LABEL_UI` on the command line, not in `.env`, so the Docker app never serves it. Editing the CSVs in a spreadsheet works too; both give the same result.
+
 ## How to check `numeric_sheet.csv`
 Each row is one concept for one (new filing, old filing) pair. Values are shown at `scale` (1000000 = in millions; EPS at 1). The `*_pdf_page` columns are 1-based PDF pages (what a PDF viewer shows) where the value was found. The PDFs are in `data/raw/financebench/`.
 

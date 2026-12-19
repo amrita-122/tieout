@@ -39,6 +39,8 @@ class Settings(BaseSettings):
     ask_max_tokens: int = 120_000
     guard_advice: bool = True
     ask_cache: bool = True
+    # local labelling page for the stage-4 sheets (api/labels.py); never in Docker
+    label_ui: bool = False
     # Tracing (obs/trace.py): off unless both keys are set; host per OPEN_QUESTIONS #35
     langfuse_public_key: str | None = None
     langfuse_secret_key: str | None = None
