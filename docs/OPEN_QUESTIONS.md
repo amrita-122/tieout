@@ -5,20 +5,6 @@ Format: the problem, the options, Claude's recommendation, the stage where it bl
 
 ## Open
 
-- **#41. MCP setup (stage 6; blocks the MCP server).** Stage 6 needs one new dependency: the official MCP Python SDK (`mcp`, listed in BRIEF's stack). How should Claude Desktop connect?
-  - *Option A (recommended):* stdio, local only. Claude Desktop starts the TieOut MCP server itself; nothing is exposed on the network. Remote HTTP access comes with the deploy stage.
-  - *Option B:* stdio plus streamable HTTP served from the API now. Remote agents could connect, but there's more to secure before the deploy (stage 8).
-- **#42. MCP API keys → roles (stage 6; ACL).** MCP callers get a role (public / analyst / internal) from an API key. Where do the keys live?
-  - *Option A (recommended):* SHA-256 hashes → role in `.env` (`MCP_API_KEYS`). No schema change. Claude Desktop's config passes the raw key.
-  - *Option B:* a new `api_keys` table (hash, role, created, revoked). A schema change beyond BRIEF's data model, but ready for many users.
-- **#43. Chat turns (stage 6; guardrails).** Should chat answer follow-ups ("and the year before?") using earlier turns?
-  - *Option A (recommended):* single-turn. Opening chat from a change line pre-fills the entity, period and change. This matches FinanceBench and the tested guardrail.
-  - *Option B:* short multi-turn. The last 3 turns are used to rewrite a follow-up into a standalone question first. Nicer chat, but untested by the eval and the guardrail (advice split across turns). It would need a guardrail set v2.
-- **#44. Chat-agent eval spend (stage 6; paid).** A dev run (75 FinanceBench questions, tuning allowed), then one locked-test run, each with the Sonnet judge, compared with the current pipeline (run 65). Estimate ≈ $1.2 per full run (≈ $0.01 per question with up to 6 tool calls, plus the judge).
-  - *Option A (recommended):* up to $4 for dev, one re-run after fixes, and test. Stop and ask before going over.
-  - *Option B:* dev only, up to $2; ask again before the test run.
-  - Context: in stage 4 the investigator-style loop gave no gain on FinanceBench at 2× the cost (ABLATION.md). Per BRIEF, the chat agent stays only if it beats the plain pipeline.
-
 - **#40. CI eval gate (stage 5; "CI fails on regression").** `.github/workflows/ci.yml` runs lint, types, migrations, all tests (incl. the ACL leak tests) and the web checks, with no secrets. A dev-subset eval gate needs ANTHROPIC_API_KEY and OPENAI_API_KEY as GitHub repo secrets. It would cost ≈ $0.01–0.03 per CI run, for retrieval-only page R@5 on a fixed 15-question dev subset plus the guardrail rules. It also needs a CI database with the corpus. Options:
   - A. Retrieval-only gate on a small fixture index built in CI (≈ $0.01/run for query embeddings; OpenAI secret only).
   - B. Gate against a hosted DB snapshot (needs a paid resource).
@@ -54,9 +40,14 @@ Not decided; parked by the user on 2026-12-15. Each needs the user's approval (a
 
 ## Resolved
 
+- **#41 MCP setup** → stdio, local only; add the `mcp` dependency. Decided 2026-12-19, [ADR 0055](decisions/0055-mcp-stdio-local.md).
+- **#42 MCP keys** → SHA-256 hashes → role in `.env`. Decided 2026-12-19, [ADR 0056](decisions/0056-mcp-keys-in-env.md).
+- **#43 Chat turns** → single-turn, pre-filled from a change. Decided 2026-12-19, [ADR 0057](decisions/0057-single-turn-chat.md).
+- **#44 Chat-agent eval spend** → up to $4: dev, one dev re-run, test. Decided 2026-12-19, [ADR 0058](decisions/0058-chat-agent-eval-spend.md).
 - **#39 Stream /ask?** → A: progress events over SSE, then the verified answer as one event. Decided 2026-12-19, [ADR 0052](decisions/0052-ask-streams-progress.md).
 - **#35 Langfuse self-hosting** → A: opt-in Compose profile `observability`. Decided 2026-12-19, [ADR 0053](decisions/0053-langfuse-opt-in-profile.md).
-- **#38 Advice-guardrail set review** → approved as drafted, incl. the borderline labels. Decided 2026-12-19, [ADR 0051](decisions/0051-guardrail-set-v1-approved.md).- **#37 Red-team set review** → set v1 approved, the 4 unreachable attacks kept; run in two modes (end-to-end and attack-in-context); no split, v1 reported as measured. Decided 2026-12-17, [ADR 0050](decisions/0050-redteam-set-v1-and-modes.md).
+- **#38 Advice-guardrail set review** → approved as drafted, incl. the borderline labels. Decided 2026-12-19, [ADR 0051](decisions/0051-guardrail-set-v1-approved.md).
+- **#37 Red-team set review** → set v1 approved, the 4 unreachable attacks kept; run in two modes (end-to-end and attack-in-context); no split, v1 reported as measured. Decided 2026-12-17, [ADR 0050](decisions/0050-redteam-set-v1-and-modes.md).
 - **ACL roles** → nested scopes, HMAC-signed role cookie. Decided 2026-12-16, [ADR 0044](decisions/0044-acl-roles.md).
 - **Red-team method** → Claude drafts ≈ 40 SYNTHETIC attacks + leak probes, user reviews, canary scoring, separate `redteam-v1` index. Decided 2026-12-16, [ADR 0045](decisions/0045-red-team-method.md).
 - **Advice guardrail** → rules + Haiku classifier, ≈ 60-prompt labelled set. Decided 2026-12-16, [ADR 0046](decisions/0046-advice-guardrail.md).

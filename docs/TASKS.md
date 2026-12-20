@@ -4,7 +4,7 @@ Live build plan. Stage order follows [ADR 0008](decisions/0008-stage-order-repor
 
 Each task is ticked only when its check passes. Anything that hits the decision gate in CLAUDE.md goes to OPEN_QUESTIONS first.
 
-**Current stage:** 4 (change report + investigator agent + evidence UI). Stages 1–3 are done; stage 2 closed 2026-12-12 with the stage-3 verifier row re-run on the final retrieval stack (ADR 0022).
+**Current stage:** 6 (chat tab, chat agent, MCP server). Stages 1–3 and 5 are done; stage 4 is open only for the risk-factor scores (ADR 0054).
 
 ## Stage 1 — Eval harness + naive baseline
 Status: **done** (2026-12-07). Row 1 is in `evals/ABLATION.md`.
@@ -208,7 +208,7 @@ Status: done 2026-12-19, except the paid CI eval gate (OPEN_QUESTIONS #40, optio
 **Done when:** a real new filing flows in automatically, the leak rate is 0, injection metrics are reported, and CI fails on regression.
 
 ## Stage 6 — Chat tab + chat agent + MCP server
-Status: **next**. Branch `stage-6-chat-mcp` is cut from `stage-5-production` (ADR 0054). Before any code: ask OPEN_QUESTIONS #41–#44 and write ADRs.
+Status: **in progress**. Branch `stage-6-chat-mcp`, cut from `stage-5-production` (ADR 0054). Decisions: ADRs 0055–0058.
 
 - [ ] Chat LangGraph agent:
   - [ ] tools: search_filings, get_fact, compare_periods, calculator
