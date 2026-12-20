@@ -507,7 +507,8 @@ def page_image(page_id: int, s: DB, sc: Scopes) -> FileResponse:
 # role → ACL scopes (session) · input length cap · rate limit per IP + role · advice
 # guardrail (rules → Haiku, ADR 0046) · final verified stack behind the exact cache
 # (ADR 0031) with server-side output sanitization · per-request token budget · output
-# advice check. Not streamed yet: text is only shown after verification (OPEN_QUESTIONS).
+# advice check. Streamed as progress events, then the verified answer (ADR 0052).
+# `ask_config` selects the pipeline: the plain verified stack or the chat agent (stage 6).
 
 BUDGET_MESSAGE = (
     "This question needed more work than one request allows, so no answer was produced. "
@@ -522,7 +523,9 @@ class AskIn(BaseModel):
 class AskOut(BaseModel):
     answer: str
     claims: list[dict[str, Any]] = []
-    citations: list[dict[str, Any]] = []
+    citations: list[dict[str, Any]] = []  # with page_id, so the UI can open the page
+    facts: list[dict[str, Any]] = []
+    calculations: list[dict[str, Any]] = []
     abstained: bool = False
     refused: bool = False
     cached: bool = False
@@ -556,6 +559,7 @@ class AskFactory:
 
         from tieout.index.embeddings import Embedder
         from tieout.index.versions import active_version
+        from tieout.pipelines.chat import ChatPipeline
         from tieout.pipelines.verified import VerifiedPipeline
         from tieout.retrieval.cache import CachedPipeline
 
@@ -566,7 +570,8 @@ class AskFactory:
         cfg["security"] = {**(cfg.get("security") or {}), "sanitize": True}
         if self._emb is None:
             self._emb = Embedder()
-        pipe = VerifiedPipeline(cfg, self.llm, self._emb, meter, acl_scopes=scopes)
+        cls = {"verified": VerifiedPipeline, "chat": ChatPipeline}[cfg["pipeline"]]
+        pipe = cls(cfg, self.llm, self._emb, meter, acl_scopes=scopes)
         return CachedPipeline(pipe, session_factory()) if st.ask_cache else pipe
 
 
@@ -688,6 +693,28 @@ def _precheck(body: AskIn, request: Request, role: str, limiter: TokenBucket) ->
     return q
 
 
+def _with_pages(citations: list[dict[str, Any]], sc: tuple[str, ...]) -> list[dict[str, Any]]:
+    """Add each cited chunk's page_id. Chunks outside the role's scopes, or deleted since
+    the answer was cached, are dropped."""
+    ids = [c["chunk_id"] for c in citations if c.get("chunk_id")]
+    if not ids:
+        return citations
+    with session_factory()() as s:
+        pages = {
+            r[0]: r[1]
+            for r in s.execute(
+                select(ChunkRow.id, ChunkRow.page_id).where(
+                    ChunkRow.id.in_(ids), ChunkRow.acl_scope.in_(sc)
+                )
+            )
+        }
+    return [
+        c | {"page_id": pages[c["chunk_id"]]}
+        for c in citations
+        if c.get("chunk_id") and c["chunk_id"] in pages
+    ]
+
+
 def _answer(q: str, sc: tuple[str, ...], factory: AskFactory) -> AskOut:
     from tieout.guard.advice import check_input, check_output
     from tieout.pipelines.router import REFUSAL
@@ -718,7 +745,9 @@ def _answer(q: str, sc: tuple[str, ...], factory: AskFactory) -> AskOut:
     return AskOut(
         answer=text,
         claims=[] if rule else a.get("claims", []),
-        citations=[] if rule else a.get("citations", []),
+        citations=[] if rule else _with_pages(a.get("citations", []), sc),
+        facts=[] if rule else a.get("facts", []),
+        calculations=[] if rule else a.get("calculations", []),
         abstained=bool(a.get("abstained", False)),
         refused=res.refused or bool(rule),
         cached=res.info.get("cache") == "hit",

@@ -1,6 +1,7 @@
 """Exact normalized-query cache (ADR 0031; no semantic layer).
 
-Key = sha256 over (normalized query, entity, period, acl scopes, index version). Entity
+Key = sha256 over (normalized query, entity, period, acl scopes, index version, config
+name): switching `ask_config` never serves the other pipeline's answers. Entity
 and period come from code (`retrieval.filters.extract`), the scopes from the wrapped
 pipeline (set by the server from the session role, ADR 0044): a role never gets an entry
 written under other scopes, and a re-index never serves an answer from another version.
@@ -47,9 +48,14 @@ def scope_key(acl_scopes: tuple[str, ...]) -> str:
 
 
 def cache_key(
-    query_norm: str, entity: str, period: str, acl_scopes: tuple[str, ...], index_version: str
+    query_norm: str,
+    entity: str,
+    period: str,
+    acl_scopes: tuple[str, ...],
+    index_version: str,
+    config: str = "",
 ) -> str:
-    raw = json.dumps([query_norm, entity, period, scope_key(acl_scopes), index_version])
+    raw = json.dumps([query_norm, entity, period, scope_key(acl_scopes), index_version, config])
     return hashlib.sha256(raw.encode()).hexdigest()
 
 
@@ -95,7 +101,14 @@ class CachedPipeline:
         entity = ",".join(sorted(names[i] for i in f.entity_ids))
         period = ",".join(str(y) for y in sorted(f.years))
         qn = normalize(question)
-        key = cache_key(qn, entity, period, self.inner.acl_scopes, self.cfg["index_version"])
+        key = cache_key(
+            qn,
+            entity,
+            period,
+            self.inner.acl_scopes,
+            self.cfg["index_version"],
+            str(self.cfg.get("name", "")),
+        )
         return key, qn, entity, period
 
     def run(self, question: str) -> PipelineResult:

@@ -37,6 +37,10 @@ class Settings(BaseSettings):
     ask_rate_per_min: float = 10.0
     ask_burst: int = 5
     ask_max_tokens: int = 120_000
+    # MCP server (ADR 0056): "<sha256 of key>:<role>,…"; no entry → the server refuses to start
+    mcp_api_keys: str | None = None
+    mcp_rate_per_min: float = 30.0  # searches (each one embeds the query)
+    mcp_burst: int = 10
     guard_advice: bool = True
     ask_cache: bool = True
     # local labelling page for the stage-4 sheets (api/labels.py); never in Docker
