@@ -5,6 +5,20 @@ Format: the problem, the options, Claude's recommendation, the stage where it bl
 
 ## Open
 
+- **#41. MCP setup (stage 6; blocks the MCP server).** Stage 6 needs one new dependency: the official MCP Python SDK (`mcp`, listed in BRIEF's stack). How should Claude Desktop connect?
+  - *Option A (recommended):* stdio, local only. Claude Desktop starts the TieOut MCP server itself; nothing is exposed on the network. Remote HTTP access comes with the deploy stage.
+  - *Option B:* stdio plus streamable HTTP served from the API now. Remote agents could connect, but there's more to secure before the deploy (stage 8).
+- **#42. MCP API keys → roles (stage 6; ACL).** MCP callers get a role (public / analyst / internal) from an API key. Where do the keys live?
+  - *Option A (recommended):* SHA-256 hashes → role in `.env` (`MCP_API_KEYS`). No schema change. Claude Desktop's config passes the raw key.
+  - *Option B:* a new `api_keys` table (hash, role, created, revoked). A schema change beyond BRIEF's data model, but ready for many users.
+- **#43. Chat turns (stage 6; guardrails).** Should chat answer follow-ups ("and the year before?") using earlier turns?
+  - *Option A (recommended):* single-turn. Opening chat from a change line pre-fills the entity, period and change. This matches FinanceBench and the tested guardrail.
+  - *Option B:* short multi-turn. The last 3 turns are used to rewrite a follow-up into a standalone question first. Nicer chat, but untested by the eval and the guardrail (advice split across turns). It would need a guardrail set v2.
+- **#44. Chat-agent eval spend (stage 6; paid).** A dev run (75 FinanceBench questions, tuning allowed), then one locked-test run, each with the Sonnet judge, compared with the current pipeline (run 65). Estimate ≈ $1.2 per full run (≈ $0.01 per question with up to 6 tool calls, plus the judge).
+  - *Option A (recommended):* up to $4 for dev, one re-run after fixes, and test. Stop and ask before going over.
+  - *Option B:* dev only, up to $2; ask again before the test run.
+  - Context: in stage 4 the investigator-style loop gave no gain on FinanceBench at 2× the cost (ABLATION.md). Per BRIEF, the chat agent stays only if it beats the plain pipeline.
+
 - **#40. CI eval gate (stage 5; "CI fails on regression").** `.github/workflows/ci.yml` runs lint, types, migrations, all tests (incl. the ACL leak tests) and the web checks, with no secrets. A dev-subset eval gate needs ANTHROPIC_API_KEY and OPENAI_API_KEY as GitHub repo secrets. It would cost ≈ $0.01–0.03 per CI run, for retrieval-only page R@5 on a fixed 15-question dev subset plus the guardrail rules. It also needs a CI database with the corpus. Options:
   - A. Retrieval-only gate on a small fixture index built in CI (≈ $0.01/run for query embeddings; OpenAI secret only).
   - B. Gate against a hosted DB snapshot (needs a paid resource).

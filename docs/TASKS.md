@@ -208,7 +208,7 @@ Status: done 2026-12-19, except the paid CI eval gate (OPEN_QUESTIONS #40, optio
 **Done when:** a real new filing flows in automatically, the leak rate is 0, injection metrics are reported, and CI fails on regression.
 
 ## Stage 6 — Chat tab + chat agent + MCP server
-Status: not started
+Status: **next**. Branch `stage-6-chat-mcp` is cut from `stage-5-production` (ADR 0054). Before any code: ask OPEN_QUESTIONS #41–#44 and write ADRs.
 
 - [ ] Chat LangGraph agent:
   - [ ] tools: search_filings, get_fact, compare_periods, calculator
@@ -265,6 +265,7 @@ Status: not started
 
 ## Session log
 <!-- newest first: YYYY-MM-DD — what was done — result/metric -->
+- 2026-12-19 — Stage 6 prep: branch `stage-6-chat-mcp` cut from stage-5-production. Surveyed the reusable parts (agents/loop.py, facts/tools.py get_fact + calculator, /ask + guards, roles). Stage-6 decisions written as OPEN_QUESTIONS #41 (MCP transport + `mcp` dependency), #42 (MCP key → role storage), #43 (single- vs multi-turn chat), #44 (eval spend ≈ $3–4). The user will answer them in a new session. Risk-factor labels in progress (user, via the labelling page).
 - 2026-12-19 — Stage 4 numeric scores (user labels: 111/112 rows, 0 corrections to XBRL; user fixed rows 31/87/89 → na and 37 → ok after review): dev P/R 1.00 (29/29, run 86), test P/R 1.00 (22/22, run 87), 0 false flags; restatements 1/1 dev, none in test. Near-tautological (detector uses the XBRL the labels confirmed); written up as such in ABLATION.md. Detector code unchanged since stage 4 (ADR 0040 check). Evidence view clicked through in headless Chromium. ADR 0054: stage 6 starts before the risk-factor scores (risk sheet 0/152). Labelling page fix: blank risk tab after a tab switch (verified headless).
 - 2026-12-19 — Labelling page for the stage-4 sheets (user asked): `api/labels.py` (mounted only with LABEL_UI=true; writes only label columns, values validated like change_score.py, atomic CSV writes; serves no detector output), web `/label` (one row at a time, value beside its rendered PDF page, buttons + keys, saves per click). Page mapping checked: 30/32 sampled numeric values and 31/31 risk titles are on their given page. Real sheets untouched (tests use temp copies).
 - 2026-12-19 — Stage 5 closed. First live EDGAR poll (approved; SEC_USER_AGENT from .env): Coca-Cola, Corning, Lockheed Martin FY2023 10-Ks flowed poll → queue → fetch → render → ingest → index → report with no manual step. Verizon's main feed only reaches back to 2024-04-25 (frequent filer), so the poller took FY2024; fixed: the first poll reads older submission pages (test added), then FY2023 was ingested and both Verizon reports built. 5 reports / 92 lines, ≈ $0.25. Mishap: a DB test's worker claimed 2 live jobs and failed them once (retried fine); the test now skips beside a live queue. #39 → ADR 0052: /ask streams SSE progress (stage names only) + the verified answer; checked through nginx. #35 → ADR 0053: Langfuse v4 in opt-in profile `observability` (telemetry off, 127.0.0.1 ports, secrets in .env); one real trace with all stage spans. CI pushed: first run failed on a real defect (test needed gitignored data/), fixed → green; clean checkout on empty DB 287 pass / 13 skip. Corpus-pinned tests now ignore live filings; deleted docs hidden from listings. 301 tests pass. Stage-5 spend ≈ $1.75 of $5.
