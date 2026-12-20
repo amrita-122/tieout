@@ -25,7 +25,7 @@ const MODES: Record<AskMode, { label: string; note: string }> = {
   },
   agent: {
     label: "Agent",
-    note: "Chooses its own lookups (up to 6). Test: 75% correct, the same within noise; about 25% more cost and 27 s at worst.",
+    note: "Chooses its own lookups (up to 8). Test (run 91, 6 lookups): 75% correct, the same within noise; about 25% more cost and 27 s at worst.",
   },
 };
 
