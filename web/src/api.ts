@@ -178,6 +178,7 @@ export const api = {
   documents: (entityId: number) => get<Filing[]>(`/entities/${entityId}/documents`),
   report: (docId: number) => get<Report>(`/documents/${docId}/changes`),
   evidence: (changeId: number) => get<Evidence>(`/changes/${changeId}/evidence`),
-  page: (pageId: number) => get<PageRef & { text: string }>(`/pages/${pageId}`),
+  page: (pageId: number, chunkId?: number | null) =>
+    get<PageRef & { text: string }>(`/pages/${pageId}${chunkId ? `?chunk_id=${chunkId}` : ""}`),
   image: (url: string) => `/api${url}`,
 };

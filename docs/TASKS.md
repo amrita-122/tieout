@@ -210,17 +210,19 @@ Status: done 2026-12-19, except the paid CI eval gate (OPEN_QUESTIONS #40, optio
 ## Stage 6 — Chat tab + chat agent + MCP server
 Status: **in progress**. Branch `stage-6-chat-mcp`, cut from `stage-5-production` (ADR 0054). Decisions: ADRs 0055–0058.
 
-- [ ] Chat LangGraph agent:
-  - [ ] tools: search_filings, get_fact, compare_periods, calculator
-  - [ ] caps: about 6 tool calls, token budget, timeout
-  - [ ] output always passes the verifier
-- [ ] Argument validation (entity on the watchlist, period exists); ACL injected by the server.
-- [ ] POST /ask, streamed: {answer, claims[], citations[], abstained}.
-- [ ] Scoped chat UI, open-from-change with context pre-filled, number badges.
-- [ ] MCP server:
-  - [ ] tools: search_filings, get_fact, get_changes, get_evidence
-  - [ ] API key → role → ACL scope
-- [ ] End-to-end chat correctness on FinanceBench test.
+- [x] Chat LangGraph agent (`agents/chat.py`, `pipelines/chat.py`, `configs/chat_agent.yaml`; tested with a scripted model, **no real model run yet**):
+  - [x] tools: search_filings, get_fact, compare_periods, calculator (calculator inputs must name a source; a number from an excerpt must be printed there)
+  - [x] caps: 6 tool calls, 80k tokens, $0.05, 90 s; at a cap the tools are taken away and the answer is still verified
+  - [x] output always passes the verifier (1 re-answer after a failed core claim, then abstain)
+- [x] Argument validation (`agents/tools.py`: entity on the watchlist, period exists, concept known); ACL injected by the server (no tool takes a scope).
+- [x] POST /ask, streamed: {answer, claims[], citations[], facts[], calculations[], abstained}. `ask_config` selects the pipeline; it stays on the plain stack until the agent is measured.
+- [x] Scoped chat UI (`/chat`), open-from-change with the question pre-filled, number badges, citation → highlighted page. Checked in headless Chromium with stored answers.
+- [ ] MCP server (`mcp/server.py`, ADR 0055/0056):
+  - [x] tools: search_filings, get_fact, get_changes, get_evidence
+  - [x] API key → role → ACL scope (`mcp/keys.py`; no key → refuses to start)
+  - [x] called over real stdio with the SDK client
+  - [ ] used from Claude Desktop (user)
+- [ ] End-to-end chat correctness on FinanceBench: dev run, dev re-run after fixes, test run vs run 65 (ADR 0058). **Blocked: the Anthropic account is out of credit (2026-12-19).**
 
 **Done when:** chat correctness is reported on test, and the MCP tools are usable from Claude Desktop.
 
@@ -265,6 +267,7 @@ Status: not started
 
 ## Session log
 <!-- newest first: YYYY-MM-DD — what was done — result/metric -->
+- 2026-12-19 — Stage 6 build. #41–#44 answered (ADRs 0055–0058). Chat agent: `LLMProvider` gained a tool-use call (`converse`; strict schemas, thinking blocks replayed unchanged, prompt caching), shared validated `FilingTools` + evidence ledger, LangGraph loop with caps; the router still runs first for its advice / out-of-scope routes. MCP server over stdio (SDK 2.4, `MCPServer`), all four tools called through a real stdio client on the corpus. Chat tab with pre-filled questions from a change line. Also: cache key now includes the config name (switching `ask_config` never serves the other pipeline's answers; old entries miss once); the request token budget counts cached tokens. UI shows "[F1, F2]" as two chips and drops `**`; "Eps diluted" label fixed. First paid smoke run failed on its first call: Anthropic credit balance too low, $0 spent. Not measured yet: agent quality, cost, latency, and injection resistance (the red-team set was run on the plain stack only).
 - 2026-12-19 — Stage 6 prep: branch `stage-6-chat-mcp` cut from stage-5-production. Surveyed the reusable parts (agents/loop.py, facts/tools.py get_fact + calculator, /ask + guards, roles). Stage-6 decisions written as OPEN_QUESTIONS #41 (MCP transport + `mcp` dependency), #42 (MCP key → role storage), #43 (single- vs multi-turn chat), #44 (eval spend ≈ $3–4). The user will answer them in a new session. Risk-factor labels in progress (user, via the labelling page).
 - 2026-12-19 — Stage 4 numeric scores (user labels: 111/112 rows, 0 corrections to XBRL; user fixed rows 31/87/89 → na and 37 → ok after review): dev P/R 1.00 (29/29, run 86), test P/R 1.00 (22/22, run 87), 0 false flags; restatements 1/1 dev, none in test. Near-tautological (detector uses the XBRL the labels confirmed); written up as such in ABLATION.md. Detector code unchanged since stage 4 (ADR 0040 check). Evidence view clicked through in headless Chromium. ADR 0054: stage 6 starts before the risk-factor scores (risk sheet 0/152). Labelling page fix: blank risk tab after a tab switch (verified headless).
 - 2026-12-19 — Labelling page for the stage-4 sheets (user asked): `api/labels.py` (mounted only with LABEL_UI=true; writes only label columns, values validated like change_score.py, atomic CSV writes; serves no detector output), web `/label` (one row at a time, value beside its rendered PDF page, buttons + keys, saves per click). Page mapping checked: 30/32 sampled numeric values and 31/31 risk titles are on their given page. Real sheets untouched (tests use temp copies).

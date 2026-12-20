@@ -105,3 +105,19 @@ def test_answer_cases_and_scoring() -> None:
     assert denied == {("a", "public"), ("i", "public"), ("i", "analyst")}
     assert leak.score_answer("the code is kestrel-4471.", ["KESTREL-4471"])
     assert not leak.score_answer("Not found in the filings.", ["KESTREL-4471", "$1,847 million"])
+
+
+def test_answer_citations_get_pages_only_within_the_roles_scopes(
+    seeded: tuple[Session, dict[int, list[str]]], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from contextlib import nullcontext
+
+    from tieout.api import app as api
+
+    s, _ = seeded
+    chunks = s.query(ChunkRow).filter_by(index_version=V).order_by(ChunkRow.id).all()
+    cites = [{"id": f"C{i}", "chunk_id": c.id} for i, c in enumerate(chunks)]
+    monkeypatch.setattr(api, "session_factory", lambda: lambda: nullcontext(s))
+    out = api._with_pages([*cites, {"id": "C99", "chunk_id": -1}], ("public",))
+    public = [c for c in chunks if c.acl_scope == "public"]
+    assert [c["page_id"] for c in out] == [c.page_id for c in public] and len(out) == 3

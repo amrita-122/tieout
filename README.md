@@ -291,6 +291,27 @@ docker compose --profile observability up -d       # optional: Langfuse on http:
 
 Live EDGAR polling is off unless `EDGAR_LIVE=true` is set. It uses your `SEC_USER_AGENT` and makes at most 5 requests per second. Start the worker with `python -m tieout.jobs.worker --poll-every-h 6` to poll on a schedule. Tracing stays off until `LANGFUSE_PUBLIC_KEY`, `LANGFUSE_SECRET_KEY` and `LANGFUSE_HOST` are set.
 
+### MCP server (Claude Desktop)
+
+Four read-only tools for other agents: `search_filings`, `get_fact`, `get_changes` and `get_evidence`. The server speaks stdio only, so nothing listens on the network ([ADR 0055](docs/decisions/0055-mcp-stdio-local.md)). An API key decides the role, and the role decides which documents are visible ([ADR 0056](docs/decisions/0056-mcp-keys-in-env.md)).
+
+1. Make a key: `uv run python -m tieout.mcp.keys new --role public`. Put the printed hash line in `MCP_API_KEYS` in `.env`.
+2. In Claude Desktop, open Settings → Developer → Edit Config and add the server, with the full path from `which uv`:
+
+```json
+{
+  "mcpServers": {
+    "tieout": {
+      "command": "/full/path/to/uv",
+      "args": ["run", "--directory", "/full/path/to/tieout", "python", "-m", "tieout.mcp.server"],
+      "env": { "TIEOUT_MCP_KEY": "the raw key from step 1" }
+    }
+  }
+}
+```
+
+3. Start the database and restart Claude Desktop. Try "What changed in Corning's latest 10-K?"
+
 Each file in [`configs/`](configs/) is one ablation row: `naive`, `struct`, `prefilter`, `hybrid`, `qt_*`, `two_stage`, `rerank_*`, `context_assembly`, `facts_verifier_final`, and so on. Add `--retrieval-only` to a dev run to score retrieval without generation or the judge (about $0). Eval runs call paid APIs. A full 75-question dev run costs roughly $0.05–$1, depending on whether the faithfulness judge is on.
 
 ---
@@ -326,7 +347,7 @@ Planned: `changes/`, `agents/`, `api/`, `mcp/`, `web/` (React + TypeScript) and 
 | 3 | Facts + verifier | ✅ done (re-run on the final retrieval stack) |
 | 4 | Change report + investigator agent + evidence UI | 🟡 built; change-detection precision/recall waits on hand labels |
 | 5 | Production layer: EDGAR polling, ACL, red team, cache, Langfuse, CI | ✅ done (paid CI eval gate deferred) |
-| 6 | Chat tab + chat agent + MCP server | ⏳ |
+| 6 | Chat tab + chat agent + MCP server | 🟡 built; the chat agent is not measured yet |
 | 7 | Municipal stage (Ontario FIR) | ⏳ |
 | 8 | Deploy (Render, then AWS) | ⏳ |
 
