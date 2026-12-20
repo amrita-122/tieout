@@ -367,6 +367,13 @@ def all_concepts() -> dict[str, Concept]:
     return {**CONCEPTS, **MUNICIPAL_CONCEPTS}
 
 
+def concepts_for(entity_type: str) -> tuple[str, ...]:
+    """Concepts this kind of entity reports: for a municipality, those with a FIR tag."""
+    if entity_type == "municipality":
+        return tuple(n for n, c in all_concepts().items() if c.fir)
+    return tuple(CONCEPTS)
+
+
 def canonical(name: str) -> Concept | None:
     """A canonical concept from its name, a synonym, an XBRL tag (prefix optional) or a FIR SLC."""
     every = all_concepts()

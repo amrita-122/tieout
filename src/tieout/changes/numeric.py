@@ -22,14 +22,15 @@ from typing import Any
 
 from sqlalchemy.orm import Session
 
-from tieout.changes.comparable import Filing
+from tieout.changes.comparable import ANNUAL_FORMS, Filing
 from tieout.db import EntityRow
-from tieout.facts.aliases import CONCEPTS, Concept
+from tieout.facts.aliases import Concept, all_concepts
 from tieout.facts.tools import FactResult, get_fact
 
 DEFAULT_MATERIALITY: dict[str, Any] = {
     "pct": 0.10,
-    "floor": {"USD": 10_000_000, "USD/shares": 0.05, "shares": 1_000_000},
+    # CAD: municipal statements (stage 7); cities report in the hundreds of millions
+    "floor": {"USD": 10_000_000, "USD/shares": 0.05, "shares": 1_000_000, "CAD": 1_000_000},
 }
 # Restatement tolerance: relative, because XBRL values are exact while filings round.
 RESTATEMENT_REL_TOL = Decimal("0.0005")
@@ -82,7 +83,7 @@ class NumericChange:
 def _span(new: Filing, c: Concept) -> str:
     if c.kind == "instant":
         return "instant"
-    return "FY" if new.base_form == "10-K" else "3M"
+    return "FY" if new.base_form in ANNUAL_FORMS else "3M"
 
 
 def concept_values(
@@ -93,10 +94,11 @@ def concept_values(
     accession_new: str | None,
     accession_old: str | None,
 ) -> ConceptValues:
-    c = CONCEPTS[concept]
+    c = all_concepts()[concept]
     ent = s.get(EntityRow, new.entity_id)
     assert ent is not None and new.period_end is not None and old.period_end is not None
     span = _span(new, c)
+    _, unit = c.for_entity(ent.entity_type)
 
     def look(end: Any, accn: str | None) -> FactResult:
         if accn is None:
@@ -105,7 +107,7 @@ def concept_values(
 
     return ConceptValues(
         concept,
-        c.unit,
+        unit,
         c.kind,
         new_current=look(new.period_end, accession_new),
         new_prior=look(old.period_end, accession_new),

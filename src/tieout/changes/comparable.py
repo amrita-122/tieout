@@ -7,7 +7,8 @@ document supersedes) replaces its original; superseded and deleted documents are
 never compared against.
 
 Stage 4 builds reports only for consecutive pairs in the corpus (ADR 0035): the
-period ends must be about one year apart.
+period ends must be about one year apart. A municipality's audited statements ("FS",
+stage 7, ADR 0065) compare like a 10-K: to the previous year's statements.
 """
 
 from __future__ import annotations
@@ -22,7 +23,8 @@ from sqlalchemy.orm import Session
 
 from tieout.db import DocumentRow
 
-REPORTABLE_FORMS = ("10-K", "10-Q")
+REPORTABLE_FORMS = ("10-K", "10-Q", "FS")
+ANNUAL_FORMS = ("10-K", "FS")
 YEAR_DAYS = 365
 YEAR_TOLERANCE_DAYS = 21  # 52/53-week fiscal years drift by up to a week; leave room
 _QUARTER = re.compile(r"\bQ([1-4])\b")
@@ -70,7 +72,7 @@ class Filing:
 def _same_type(a: Filing, b: Filing) -> bool:
     if a.base_form != b.base_form or a.base_form not in REPORTABLE_FORMS:
         return False
-    return a.base_form == "10-K" or (a.quarter is not None and a.quarter == b.quarter)
+    return a.base_form in ANNUAL_FORMS or (a.quarter is not None and a.quarter == b.quarter)
 
 
 def _live(filings: Iterable[Filing]) -> list[Filing]:

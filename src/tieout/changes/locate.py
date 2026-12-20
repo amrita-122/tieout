@@ -51,6 +51,40 @@ LABEL_WORDS: dict[str, tuple[str, ...]] = {
     "LongTermDebtNoncurrent": ("long-term debt", "long term debt"),
     "SharesOutstanding": ("shares",),
 }
+# Municipal statements (unit CAD, stage 7): their own line wording ("Amortization",
+# "Accumulated surplus"); kept apart so SEC matching is unchanged.
+MUNICIPAL_LABEL_WORDS: dict[str, tuple[str, ...]] = {
+    "Revenue": ("revenue",),
+    "TotalExpenses": ("expense",),
+    "AnnualSurplus": ("surplus",),
+    "AccumulatedSurplus": ("accumulated surplus",),
+    "TotalFinancialAssets": ("financial assets",),
+    "NetFinancialAssets": ("net financial assets", "net debt"),
+    "TangibleCapitalAssets": ("tangible capital assets",),
+    "TangibleCapitalAssetAdditions": ("acquisition", "addition", "tangible capital"),
+    "PropertyTaxation": ("taxation", "property tax"),
+    "TaxationOwnPurposes": ("taxation",),
+    "UserFees": ("user fee", "user charge", "fees"),
+    "ConditionalGrants": ("grant", "government transfer"),
+    "InvestmentIncome": ("investment", "interest"),
+    "SalariesWagesBenefits": ("salaries", "wages"),
+    "ContractedServices": ("contracted",),
+    "InterestExpense": ("interest",),
+    "DepreciationAndAmortization": ("amortization",),
+    "TotalLiabilities": ("liabilities",),
+    "CashAndEquivalents": ("cash",),
+    "LongTermDebt": ("long-term", "long term", "debt"),
+    "GeneralGovernmentExpenses": ("general government",),
+    "ProtectionServicesExpenses": ("protection",),
+    "TransportationServicesExpenses": ("transportation",),
+    "EnvironmentalServicesExpenses": ("environmental",),
+    "HealthServicesExpenses": ("health",),
+    "SocialFamilyServicesExpenses": ("social", "family"),
+    "SocialHousingExpenses": ("housing",),
+    "RecreationCulturalExpenses": ("recreation",),
+    "PlanningDevelopmentExpenses": ("planning",),
+}
+CURRENCIES = ("USD", "CAD")
 _CELL = re.compile(r"^\(?-?\$?\s*\(?(\d{1,3}(?:,\d{3})+|\d+)(\.\d+)?\)?$")
 _SCALES = (Decimal(10) ** 6, Decimal(10) ** 3, Decimal(1), Decimal(10) ** 9)
 
@@ -110,7 +144,7 @@ def locate(
     target = abs(value)
     if target == 0:
         return None
-    words = LABEL_WORDS.get(concept, ())
+    words = (MUNICIPAL_LABEL_WORDS if unit == "CAD" else LABEL_WORDS).get(concept, ())
     best: tuple[tuple[int, int, int], Located] | None = None
     for u in units:
         if u.get("kind") != "table":
@@ -156,8 +190,8 @@ def _locate_in_text(
 ) -> Located | None:
     """Fallback: a number in prose ("$0.9 billion") equal to the value within its rounding.
 
-    Only numbers written with a currency sign or scale word count for USD, so a bare
-    count or year can never stand in for an amount.
+    Only numbers written with a currency sign or scale word count for an amount (USD or
+    CAD), so a bare count or year can never stand in for one.
     """
     from tieout.verify.numeric import parse_numbers
 
@@ -167,7 +201,7 @@ def _locate_in_text(
             continue
         text = u.get("text") or ""
         for w in parse_numbers(text):
-            if w.percent or (unit == "USD" and not (w.currency or w.scale != 1)):
+            if w.percent or (unit in CURRENCIES and not (w.currency or w.scale != 1)):
                 continue
             if abs(abs(w.value) - target) > w.tolerance:
                 continue

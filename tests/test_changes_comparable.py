@@ -93,8 +93,13 @@ def test_corpus_has_the_16_adr_0035_pairs() -> None:
                     )
                 )
             )
-            # the ADR 0035 set is corpus-to-corpus; live EDGAR filings add pairs on top
-            got = [(n, o) for n, o in report_pairs(s) if n.id not in live and o.id not in live]
+            # the ADR 0035 set is corpus-to-corpus SEC filings; live EDGAR filings and the
+            # stage-7 municipal statements (FS) add pairs on top
+            got = [
+                (n, o)
+                for n, o in report_pairs(s)
+                if n.id not in live and o.id not in live and n.base_form != "FS"
+            ]
     except OperationalError:
         pytest.skip("local Postgres not running")
     if not got:
@@ -102,3 +107,12 @@ def test_corpus_has_the_16_adr_0035_pairs() -> None:
     assert len(got) == 16
     assert sum(1 for n, _ in got if n.base_form == "10-Q") == 1
     assert len({n.entity_id for n, _ in got}) == 11
+
+
+def test_municipal_statements_compare_year_over_year() -> None:
+    a = Filing(1, 7, "FS", "FY2023", date(2023, 12, 31))
+    b = Filing(2, 7, "FS", "FY2024", date(2024, 12, 31))
+    budget = Filing(3, 7, "BUDGET", "FY2024", date(2024, 12, 31))
+    assert previous_comparable(b, [a, b, budget]) == a
+    assert pairs([a, b, budget]) == [(b, a)]
+    assert previous_comparable(budget, [a, b, budget]) is None  # budgets: no numeric report
