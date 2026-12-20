@@ -1,0 +1,262 @@
+# Department / program renames between budget years (TASKS.md stage 7: "Handle
+# department renames between years"). Read by src/tieout/changes/departments.py.
+#
+# Suggested by Claude from the budget books (tables of contents, program pages and
+# staffing summaries); none counts until the user sets `status: confirmed`.
+#   kind:   rename (1 -> 1) | merge (n -> 1) | split (1 -> n) | restructure (n -> m)
+#   basis:  stated   - the book says it (quote in note)
+#           services - the old and new units list the same services/activities
+#           name     - inferred from the names alone (weakest; check these first)
+#   evidence: [document title, 1-based PDF page] on each side
+#
+# Checked and found no renames: St. Catharines (the same 10 departments in the 2024-2026
+# and 2025-2026 books); Niagara Falls (its budget summaries are by expense type, not
+# department; one line-item rename recorded below).
+
+"Town of Oakville":
+  - id: oak-planning-development
+    years: [2024, 2025]
+    kind: merge
+    old: ["Planning Services", "Development Services"]
+    new: ["Planning and Development"]
+    basis: services
+    evidence:
+      - [OAKVILLE_2024_BUDGET, 50]
+      - [OAKVILLE_2024_BUDGET, 70]
+      - [OAKVILLE_2025_BUDGET, 51]
+    note: >-
+      2025 Planning & Development lists Planning Services' services (Urban Design,
+      Current Planning, Policy Planning and Heritage) plus Development Engineering from
+      Development Services. Part of Permits & Inspection moved to Road Corridor
+      Management (2025 p. 84: "Transportation Engineering & Development re-organization").
+    status: suggested
+  - id: oak-strategy-policy-communications
+    years: [2024, 2025]
+    kind: split
+    old: ["Strategy, Policy and Communications"]
+    new: ["Communications and Customer Experience", "Corporate Strategy and Government Relations"]
+    basis: services
+    evidence:
+      - [OAKVILLE_2024_BUDGET, 234]
+      - [OAKVILLE_2025_BUDGET, 226]
+      - [OAKVILLE_2025_BUDGET, 236]
+    note: >-
+      2024 services Communication, Service Oakville and customer experience go to
+      Communications and Customer Experience; Corporate Strategy, government relations
+      and Climate Action go to Corporate Strategy and Government Relations.
+    status: suggested
+  - id: oak-business-support
+    years: [2024, 2025]
+    kind: rename
+    old: ["Strategic Business Services"]
+    new: ["Business Support Services"]
+    basis: services
+    evidence:
+      - [OAKVILLE_2024_BUDGET, 306]
+      - [OAKVILLE_2025_BUDGET, 306]
+    note: >-
+      Same four activities in both years: Geospatial Information & Data Management, Data
+      Analytics & Visualization, Business Solutions Management, Continuous Improvement
+      Management.
+    status: suggested
+  - id: oak-parks-spelling
+    years: [2024, 2025]
+    kind: rename
+    old: ["Parks & Open Space"]
+    new: ["Parks and Open Space"]
+    basis: name
+    evidence:
+      - [OAKVILLE_2024_BUDGET, 196]
+      - [OAKVILLE_2025_BUDGET, 188]
+    note: Spelling only ("&" -> "and").
+    status: suggested
+
+"City of Burlington":
+  # 2024 budgets by service (39 services under 7 themes, 2024 book pp. 127-433); 2025
+  # budgets by department (2025 book p. 19 "2025 Budget Structure", p. 24 FTE summary).
+  - id: bur-bylaw-compliance
+    years: [2024, 2025]
+    kind: merge
+    old: ["By-law Enforcement and Licensing", "Animal Services"]
+    new: ["By-law Compliance"]
+    basis: stated
+    evidence:
+      - [BURLINGTON_2024_BUDGET, 376]
+      - [BURLINGTON_2024_BUDGET, 375]
+      - [BURLINGTON_2025_BUDGET, 64]
+    note: >-
+      2025 p. 64: the By-law Compliance Department "was formed in 2023"; its requests
+      include licensing staff and "2 Animal Services Officers".
+    status: suggested
+  - id: bur-building
+    years: [2024, 2025]
+    kind: rename
+    old: ["Building Code Permits and Inspection"]
+    new: ["Building"]
+    basis: name
+    evidence:
+      - [BURLINGTON_2024_BUDGET, 131]
+      - [BURLINGTON_2025_BUDGET, 19]
+    status: suggested
+  - id: bur-community-planning
+    years: [2024, 2025]
+    kind: rename
+    old: ["Community Design and Development Review"]
+    new: ["Community Planning"]
+    basis: name
+    evidence:
+      - [BURLINGTON_2024_BUDGET, 133]
+      - [BURLINGTON_2025_BUDGET, 19]
+    status: suggested
+  - id: bur-transit
+    years: [2024, 2025]
+    kind: merge
+    old: ["Transit", "Specialized Transit"]
+    new: ["Transit"]
+    basis: name
+    evidence:
+      - [BURLINGTON_2024_BUDGET, 148]
+      - [BURLINGTON_2024_BUDGET, 146]
+      - [BURLINGTON_2025_BUDGET, 19]
+    status: suggested
+  - id: bur-recreation-community-culture
+    years: [2024, 2025]
+    kind: merge
+    old: ["Recreation", "Arts and Culture", "Organized Sport Support"]
+    new: ["Recreation, Community and Culture"]
+    basis: name
+    evidence:
+      - [BURLINGTON_2024_BUDGET, 244]
+      - [BURLINGTON_2024_BUDGET, 350]
+      - [BURLINGTON_2024_BUDGET, 241]
+      - [BURLINGTON_2025_BUDGET, 19]
+    status: suggested
+  - id: bur-fire
+    years: [2024, 2025]
+    kind: merge
+    old: ["Fire Protection and Prevention", "Emergency and Continuity Management"]
+    new: ["Fire"]
+    basis: name
+    evidence:
+      - [BURLINGTON_2024_BUDGET, 378]
+      - [BURLINGTON_2024_BUDGET, 377]
+      - [BURLINGTON_2025_BUDGET, 19]
+    note: Emergency and Continuity Management placed under Fire by name only; check.
+    status: suggested
+  - id: bur-legal-court
+    years: [2024, 2025]
+    kind: merge
+    old: ["Corporate Legal", "Halton Court Services"]
+    new: ["Corporate Legal and Halton Court Services"]
+    basis: name
+    evidence:
+      - [BURLINGTON_2024_BUDGET, 395]
+      - [BURLINGTON_2024_BUDGET, 379]
+      - [BURLINGTON_2025_BUDGET, 24]
+    status: suggested
+  - id: bur-transportation-services
+    years: [2024, 2025]
+    kind: merge
+    old: ["Traffic Operations Management", "Parking Management", "Transportation Planning"]
+    new: ["Transportation Services"]
+    basis: name
+    evidence:
+      - [BURLINGTON_2024_BUDGET, 147]
+      - [BURLINGTON_2024_BUDGET, 143]
+      - [BURLINGTON_2024_BUDGET, 149]
+      - [BURLINGTON_2025_BUDGET, 19]
+    status: suggested
+  - id: bur-roads-parks-forestry
+    years: [2024, 2025]
+    kind: merge
+    old:
+      - "Road and Sidewalk - Maintenance"
+      - "Parks and Open Space - Maintenance"
+      - "Urban Forestry"
+      - "Cemetery"
+    new: ["Roads, Parks and Forestry"]
+    basis: name
+    evidence:
+      - [BURLINGTON_2024_BUDGET, 144]
+      - [BURLINGTON_2024_BUDGET, 243]
+      - [BURLINGTON_2024_BUDGET, 246]
+      - [BURLINGTON_2024_BUDGET, 239]
+      - [BURLINGTON_2025_BUDGET, 19]
+    note: Cemetery placed here by name only; check.
+    status: suggested
+  - id: bur-engineering-services
+    years: [2024, 2025]
+    kind: merge
+    old:
+      - "Roads and Structures - Design and Construction"
+      - "Parks and Open Space - Design and Development"
+      - "Facilities and Buildings - Design and Construction"
+      - "Surface Water Drainage"
+    new: ["Engineering Services"]
+    basis: name
+    evidence:
+      - [BURLINGTON_2024_BUDGET, 145]
+      - [BURLINGTON_2024_BUDGET, 242]
+      - [BURLINGTON_2024_BUDGET, 409]
+      - [BURLINGTON_2024_BUDGET, 245]
+      - [BURLINGTON_2025_BUDGET, 19]
+    note: Inferred from "design and construction" names; check.
+    status: suggested
+  - id: bur-corporate-affairs
+    years: [2024, 2025]
+    kind: merge
+    old: ["Corporate Communications and Engagement", "Corporate Strategy"]
+    new: ["Corporate Affairs"]
+    basis: name
+    evidence:
+      - [BURLINGTON_2024_BUDGET, 354]
+      - [BURLINGTON_2024_BUDGET, 396]
+      - [BURLINGTON_2025_BUDGET, 19]
+    note: Weakest entry; Internal Audit may also belong here. Check.
+    status: suggested
+  - id: bur-finance
+    years: [2024, 2025]
+    kind: merge
+    old: ["Financial Management", "Asset Management"]
+    new: ["Finance"]
+    basis: name
+    evidence:
+      - [BURLINGTON_2024_BUDGET, 410]
+      - [BURLINGTON_2024_BUDGET, 407]
+      - [BURLINGTON_2025_BUDGET, 19]
+    note: Asset Management placed under Finance by name only; check.
+    status: suggested
+  - id: bur-economic-development-tourism
+    years: [2024, 2025]
+    kind: merge
+    old: ["Burlington Economic Development", "Tourism Burlington"]
+    new: ["Burlington Economic Development and Tourism"]
+    basis: name
+    evidence:
+      - [BURLINGTON_2024_BUDGET, 132]
+      - [BURLINGTON_2024_BUDGET, 355]
+      - [BURLINGTON_2025_BUDGET, 19]
+    status: suggested
+  - id: bur-museums
+    years: [2024, 2025]
+    kind: rename
+    old: ["Burlington Museums"]
+    new: ["Museums of Burlington"]
+    basis: name
+    evidence:
+      - [BURLINGTON_2024_BUDGET, 351]
+      - [BURLINGTON_2025_BUDGET, 19]
+    status: suggested
+
+"City of Niagara Falls":
+  - id: nf-advertising
+    years: [2024, 2025]
+    kind: rename
+    old: ["Advertising/News Release"]
+    new: ["Advertising"]
+    basis: name
+    evidence:
+      - [NIAGARAFALLS_2024_BUDGET, 2]
+      - [NIAGARAFALLS_2025_BUDGET, 2]
+    note: An expense line in the tax-supported operating fund summary, not a department.
+    status: suggested
