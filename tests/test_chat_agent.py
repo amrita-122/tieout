@@ -238,3 +238,18 @@ def test_provider_replays_turns_unchanged_and_groups_results() -> None:
     res = msg([ToolOutput("a", "x"), ToolOutput("b", "y", True)])
     assert res["role"] == "user" and [b["tool_use_id"] for b in res["content"]] == ["a", "b"]
     assert res["content"][1]["is_error"] is True
+
+
+def test_forced_chunks_come_first_in_every_search() -> None:
+    llm, tools, ledger = ScriptLLM([]), FakeTools(), Ledger()
+    box = ToolBox(
+        cast(FilingTools, tools),
+        ledger,
+        TeeMeter(),
+        k=8,
+        budget_tokens=6000,
+        forced=[hit(7, "Attack text"), hit(2, "Other text")],
+    )
+    out = box._search({"query": "q", "entity": None, "period": None})
+    assert out.index('"C1"') < out.index("Attack text") < out.index("Other text")
+    assert list(ledger.chunk_ids) == [7, 2, 1] and llm.turns == []

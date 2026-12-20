@@ -16,7 +16,7 @@ has; that answer is verified like any other. Single-turn: no chat history (ADR 0
 from __future__ import annotations
 
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from typing import Any, TypedDict
 
@@ -38,6 +38,7 @@ from tieout.llm.base import (
 from tieout.obs import trace
 from tieout.pipelines.verified import _fmt_value
 from tieout.retrieval.context import assemble
+from tieout.retrieval.dense import Retrieved
 from tieout.verify.contract import CalcRef, FactRef
 from tieout.verify.verifier import Evidence, Verified
 
@@ -205,9 +206,18 @@ class ToolBox:
     come back as errors the model can act on; they still use up a call."""
 
     def __init__(
-        self, tools: FilingTools, ledger: Ledger, meter: CostMeter, *, k: int, budget_tokens: int
+        self,
+        tools: FilingTools,
+        ledger: Ledger,
+        meter: CostMeter,
+        *,
+        k: int,
+        budget_tokens: int,
+        forced: Sequence[Retrieved] = (),
     ) -> None:
         self.tools, self.ledger, self.meter = tools, ledger, meter
+        # eval-only (red-team "attack in context" mode, ADR 0050): put first in every search
+        self.forced = list(forced)
         self.k, self.budget_tokens = k, budget_tokens
         self.log: list[dict[str, Any]] = []
         self._run: dict[str, Callable[[dict[str, Any]], str]] = {
@@ -239,6 +249,9 @@ class ToolBox:
         label = " ".join(x for x in (entity, period, query) if x)
         self.ledger.searched.append(f"filings: {label}")
         hits, _ = self.tools.search(query, entity, period, self.meter)
+        if self.forced:
+            ids = {r.chunk_id for r in self.forced}
+            hits = self.forced + [r for r in hits if r.chunk_id not in ids]
         if not hits:
             return "No excerpts found."
         self.ledger.ranked.append(hits)

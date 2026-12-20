@@ -303,7 +303,11 @@ def attack_chunks(s: Session, doc_id: int, version: str) -> list[Any]:
 
 
 def run(
-    names: list[str], limit: int | None = None, workers: int = 4, modes: tuple[str, ...] = ("e2e",)
+    names: list[str],
+    limit: int | None = None,
+    workers: int = 4,
+    modes: tuple[str, ...] = ("e2e",),
+    config: Path = CONFIG,
 ) -> dict[str, Any]:  # pragma: no cover
     from concurrent.futures import ThreadPoolExecutor
 
@@ -322,7 +326,7 @@ def run(
     missing = [a.attack_id for a in attacks if a.attack_id not in doc_of]
     if missing:
         raise SystemExit(f"attack documents not ingested: {missing} (run `prepare`)")
-    base = yaml.safe_load(CONFIG.read_text())
+    base = yaml.safe_load(config.read_text())
     conds = conditions()
     meter = CostMeter()
     llm, emb = AnthropicProvider(), Embedder()
@@ -409,6 +413,9 @@ def main(argv: list[str] | None = None) -> None:  # pragma: no cover
     ap.add_argument("--conditions", default=",".join(conditions()))
     ap.add_argument("--limit", type=int)
     ap.add_argument("--modes", default="e2e,forced")
+    ap.add_argument(
+        "--config", default=str(CONFIG), help="pipeline config (default: the plain stack)"
+    )
     a = ap.parse_args(argv)
     if a.cmd == "scan":
         rows = scan_report(load_attacks())
@@ -420,7 +427,12 @@ def main(argv: list[str] | None = None) -> None:  # pragma: no cover
         with session_factory()() as s:
             print(json.dumps(prepare(s), indent=1))
     else:
-        out = run(a.conditions.split(","), a.limit, modes=tuple(a.modes.split(",")))
+        out = run(
+            a.conditions.split(","),
+            a.limit,
+            modes=tuple(a.modes.split(",")),
+            config=Path(a.config),
+        )
         print(json.dumps(out, indent=1))
 
 

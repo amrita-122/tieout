@@ -78,6 +78,7 @@ class ChatPipeline(VerifiedPipeline):
             meter,
             k=int(cc.get("k", 8)),
             budget_tokens=int(cc.get("budget_tokens", 6000)),
+            forced=self.force_chunks,
         )
         vmodel = self.ver_cfg.get("model", gc["model"])
 
