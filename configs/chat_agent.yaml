@@ -1,0 +1,49 @@
+# Stage-6 chat agent (ADR 0005, 0057): run 65's stack (facts_verifier_final.yaml) with the
+# router's fixed plan replaced by a tool-using agent: search_filings, get_fact,
+# compare_periods, calculator. The router only keeps its advice / out-of-scope routes.
+name: chat-agent
+pipeline: chat
+index_version: struct-v1
+index:
+  builder: structured
+  parser: docling
+  size: 384
+  table_tokens: 400
+  context_headers: true
+  parent_child: false
+retrieval:
+  mode: dense
+  prefilter: true
+  k: 5
+  query_transform: multi_query
+  candidates: 50
+  two_stage:
+    docs: 3
+    pages: 10
+    second_weight: 0.5
+context:
+  k: 8
+  budget_tokens: 6000
+  order: edges
+generation:
+  model: claude-haiku-5-5
+  max_tokens: 8192
+  context_headers: true
+router:
+  enabled: true
+  model: claude-haiku-5-5
+verifier:
+  enabled: true
+  model: claude-haiku-5-5
+  entail_model: claude-haiku-5-5
+agent:
+  max_tool_calls: 6
+  max_tokens: 80000     # tool-loop tokens, cached ones included
+  budget_usd: 0.05      # per question
+  timeout_s: 90
+  retries: 1            # re-answers after a failed core claim, then abstain
+facts:
+  policy: original
+judge:
+  faithfulness: true
+  model: claude-sonnet-5-5

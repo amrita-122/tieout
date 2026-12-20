@@ -49,7 +49,7 @@ class BudgetMeter(CostMeter):
 
     def add(self, stage: str, usage: Usage) -> None:
         super().add(stage, usage)
-        self._used += usage.input_tokens + usage.output_tokens
+        self._used += usage.total_tokens  # cached tokens count too: they are still work
         if self._used > self.max_tokens:
             raise BudgetExceeded(f"request token budget {self.max_tokens} exceeded at {stage}")
 
