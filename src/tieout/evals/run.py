@@ -26,7 +26,7 @@ from tieout.evals import metrics as M
 from tieout.evals.faithfulness import context_text, faithfulness
 from tieout.evals.financebench import Question, load_questions
 from tieout.evals.judge import judge
-from tieout.evals.split import file_sha256, load_split
+from tieout.evals.split import SPLIT_FILE, file_sha256, load_split
 from tieout.index import naive as naive_index
 from tieout.index import structured as structured_index
 from tieout.index.embeddings import Embedder
@@ -83,6 +83,14 @@ def git_sha() -> str:
 def score_question(q: Question, answer: str, pages: list[M.Page]) -> dict[str, Any]:
     gold = {(e.doc_name, e.page) for e in q.evidence}
     r: dict[str, Any] = {}
+    if not gold:  # municipal numeric items have no gold pages (ADR 0066): no page metrics
+        for k in KS:
+            for m in ("doc_recall", "page_recall", "precision", "ndcg"):
+                r[f"{m}@{k}"] = None
+        r["mrr"] = None
+        r["numeric_applicable"] = M.numeric_applicable(q.answer)
+        r["numeric_match"] = M.numeric_match(answer, q.answer) if r["numeric_applicable"] else None
+        return r
     for k in KS:
         r[f"doc_recall@{k}"] = M.doc_recall_at_k(pages, gold, k)
         r[f"page_recall@{k}"] = M.page_recall_at_k(pages, gold, k)
@@ -100,10 +108,11 @@ def aggregate(rows: list[dict[str, Any]], meter: CostMeter) -> dict[str, Any]:
     skip = ("numeric_applicable", "numeric_match", DRAFT_KEY, *FAITH_KEYS)
     keys = [k for k in rows[0]["scores"] if k not in skip]
     for k in keys:
-        vals = [r["scores"][k] for r in rows]
-        out[k] = sum(vals) / n
-    pr5 = [r["scores"]["page_recall@5"] for r in rows]
-    out["page_recall@5_ci95"] = M.bootstrap_ci(pr5)
+        vals = [r["scores"][k] for r in rows if r["scores"][k] is not None]
+        out[k] = sum(vals) / len(vals) if vals else None
+    pr5 = [r["scores"]["page_recall@5"] for r in rows if r["scores"]["page_recall@5"] is not None]
+    out["page_n"] = len(pr5)  # questions with gold pages (all of FinanceBench)
+    out["page_recall@5_ci95"] = M.bootstrap_ci(pr5) if pr5 else None
 
     num = [r["scores"]["numeric_match"] for r in rows if r["scores"]["numeric_applicable"]]
     out["numeric_n"] = len(num)
@@ -151,6 +160,19 @@ def aggregate(rows: list[dict[str, Any]], meter: CostMeter) -> dict[str, Any]:
     return out
 
 
+def eval_set_questions(eval_set: str) -> tuple[list[Question], Path]:
+    """(questions, locked split file) of an eval set."""
+    if eval_set == "financebench":
+        return load_questions(), SPLIT_FILE
+    if eval_set == "municipal":
+        from tieout.evals import municipal
+
+        if not municipal.SPLIT_FILE.exists():
+            raise SystemExit("municipal split not written yet")
+        return municipal.load_questions(), municipal.SPLIT_FILE
+    raise SystemExit(f"unknown eval set {eval_set!r}")
+
+
 def run(
     config_path: Path,
     split: str,
@@ -158,6 +180,7 @@ def run(
     workers: int,
     with_faithfulness: bool = True,
     retrieval_only: bool = False,
+    eval_set: str = "financebench",
 ) -> dict[str, Any]:
     cfg = yaml.safe_load(config_path.read_text())
     if not with_faithfulness and cfg.get("judge", {}).get("faithfulness"):
@@ -171,8 +194,9 @@ def run(
         raise SystemExit(f"unknown pipeline {cfg['pipeline']!r}")
     build_stats = build_index(cfg, meter)
 
-    ids = set(load_split()[split])
-    qs = [q for q in load_questions() if q.id in ids]
+    questions, split_file = eval_set_questions(eval_set)
+    ids = set(load_split(split_file)[split])
+    qs = [q for q in questions if q.id in ids]
     qs.sort(key=lambda q: q.id)
     if limit:
         qs = qs[:limit]
@@ -244,9 +268,10 @@ def run(
     by_type = {}
     for t in sorted({r["question_type"] for r in rows}):
         sub = [r for r in rows if r["question_type"] == t]
+        pr = [r["scores"]["page_recall@5"] for r in sub if r["scores"]["page_recall@5"] is not None]
         by_type[t] = {
             "n": len(sub),
-            "page_recall@5": sum(r["scores"]["page_recall@5"] for r in sub) / len(sub),
+            "page_recall@5": sum(pr) / len(pr) if pr else None,
             "correct": (
                 None if retrieval_only else sum(r["verdict"] == "correct" for r in sub) / len(sub)
             ),
@@ -258,9 +283,9 @@ def run(
         "created_at": datetime.now(UTC).isoformat(),
         "git_sha": sha,
         "name": cfg["name"],
-        "eval_set": "financebench",
+        "eval_set": eval_set,
         "split": split,
-        "split_sha256": file_sha256(),
+        "split_sha256": file_sha256(split_file),
         "limit": limit,
         "config": cfg,
         "models": {
@@ -275,7 +300,7 @@ def run(
         row = EvalRunRow(
             git_sha=sha,
             config=cfg,
-            eval_set="financebench",
+            eval_set=eval_set,
             split=split,
             metrics=agg | {"limit": limit},
             cost_usd=agg["usd_total"],
@@ -297,6 +322,9 @@ def run(
 def main(argv: list[str] | None = None) -> None:
     p = argparse.ArgumentParser()
     p.add_argument("--config", type=Path, required=True)
+    p.add_argument(
+        "--set", dest="eval_set", choices=["financebench", "municipal"], default="financebench"
+    )
     p.add_argument("--split", choices=["dev", "test"], required=True)
     p.add_argument("--limit", type=int, default=None, help="first N questions (smoke tests)")
     p.add_argument("--workers", type=int, default=6)
@@ -313,7 +341,15 @@ def main(argv: list[str] | None = None) -> None:
         sys.exit("test runs are full runs only")
     if a.split == "test" and a.retrieval_only:
         sys.exit("retrieval-only runs are for dev tuning")
-    rec = run(a.config, a.split, a.limit, a.workers, not a.no_faithfulness, a.retrieval_only)
+    rec = run(
+        a.config,
+        a.split,
+        a.limit,
+        a.workers,
+        not a.no_faithfulness,
+        a.retrieval_only,
+        a.eval_set,
+    )
     m = rec["metrics"]
     show = [
         "n",

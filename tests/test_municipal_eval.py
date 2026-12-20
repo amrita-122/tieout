@@ -3,8 +3,11 @@
 import random
 from decimal import Decimal
 
+from tieout.evals.financebench import Evidence, Question
 from tieout.evals.metrics import numeric_match
-from tieout.evals.municipal import Item, _page_has, money, pct, printed_forms, sample
+from tieout.evals.municipal import Item, _page_has, make_split, money, pct, printed_forms, sample
+from tieout.evals.run import aggregate, score_question
+from tieout.llm.base import CostMeter
 
 
 def test_money_four_significant_figures() -> None:
@@ -68,3 +71,48 @@ def test_sample_is_deterministic_and_one_value_per_concept() -> None:
     assert len({i.facts[0]["concept"] for i in values}) == 5
     assert sum(i.template == "yoy" for i in a) == 4
     assert sum(i.template == "ratio" for i in a) == 2  # pool smaller than the cap
+
+
+# --- harness ------------------------------------------------------------------------
+
+
+def _q(i: int, qtype: str, city: str, pages: tuple[Evidence, ...] = ()) -> Question:
+    return Question(f"m{i:03d}", city, "X_2023_FS", qtype, None, "?", "$331.6 million", None, pages)
+
+
+def test_numeric_items_get_no_page_metrics_and_aggregate_skips_them() -> None:
+    num = score_question(_q(1, "numeric-value", "A"), "It was $331.6 million.", [("X", 1)])
+    assert num["page_recall@5"] is None and num["mrr"] is None and num["numeric_match"] is True
+    narr = _q(2, "narrative", "A", (Evidence("X_2023_FS", 4, "", ""),))
+    nar = score_question(narr, "text", [("X_2023_FS", 4)])
+    assert nar["page_recall@5"] == 1.0
+    rows = [
+        {"scores": s, "verdict": "correct", "latency_s": 1.0, "question_type": t}
+        for s, t in ((num, "numeric-value"), (nar, "narrative"))
+    ]
+    agg = aggregate(rows, CostMeter())
+    assert agg["page_n"] == 1 and agg["page_recall@5"] == 1.0 and agg["mrr"] == 1.0
+    assert agg["numeric_n"] == 2 and agg["correct"] == 1.0
+
+
+def test_municipal_split_is_balanced_per_stratum() -> None:
+    qs = [
+        _q(i, t, c)
+        for i, (t, c) in enumerate(
+            (t, c)
+            for t in ("numeric-value", "numeric-yoy", "narrative")
+            for c in ("A", "B", "C", "D")
+            for _ in range(3 if t != "numeric-value" else 8)
+        )
+    ]
+    sp = make_split(qs)
+    assert len(sp["dev"]) + len(sp["test"]) == len(qs)
+    assert not set(sp["dev"]) & set(sp["test"])
+    assert abs(len(sp["dev"]) - len(sp["test"])) <= 1
+    by_id = {q.id: q for q in qs}
+    for t in ("numeric-value", "numeric-yoy", "narrative"):
+        for c in "ABCD":
+            n_dev = sum(by_id[i].question_type == t and by_id[i].company == c for i in sp["dev"])
+            total = sum(q.question_type == t and q.company == c for q in qs)
+            assert abs(2 * n_dev - total) <= 1
+    assert make_split(qs) == sp  # deterministic

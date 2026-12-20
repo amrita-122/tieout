@@ -1,0 +1,18 @@
+# Municipal table, naive row (ADR 0067): configs/naive.yaml on naive-all-v1
+# (= naive-v1 + the municipal documents; built by `python -m tieout.ingest.municipal naive`).
+name: naive-municipal
+pipeline: naive
+index_version: naive-all-v1
+index:
+  parser: pymupdf
+  size: 512        # tokens (cl100k_base), cut within each page
+  overlap: 0
+retrieval:
+  k: 5             # dense top-5, cosine, no filters beyond ACL/status
+generation:
+  model: claude-haiku-5-5
+  max_tokens: 4096
+  # effort: model default (medium on Haiku 5.5)
+judge:
+  model: claude-sonnet-5-5
+  # effort: model default (high on Sonnet 5.5)

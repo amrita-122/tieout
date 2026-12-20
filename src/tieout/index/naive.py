@@ -14,10 +14,12 @@ from __future__ import annotations
 import hashlib
 import json
 from datetime import datetime
+from pathlib import Path
 from typing import Any
 
 import pymupdf
 from sqlalchemy import select
+from sqlalchemy import text as sql
 from sqlalchemy.orm import Session
 
 from tieout.db import ChunkRow, DocumentRow, EntityRow, IndexVersionRow, PageRow, session_factory
@@ -29,7 +31,7 @@ from tieout.evals.financebench import (
     load_questions,
     needed_docs,
 )
-from tieout.index.embeddings import Embedder, encoding
+from tieout.index.embeddings import Embedder, EmbedderLike, encoding
 from tieout.llm.base import CostMeter
 
 
@@ -86,10 +88,10 @@ def load_document(
     return doc
 
 
-def pymupdf_pages(doc_name: str) -> list[str]:
+def pymupdf_pages(doc_name: str, pdf_path: Path | None = None) -> list[str]:
     """Raw PyMuPDF text per page. The naive row chunks this, never pages.text_clean,
     which stage-2 ingestion overwrites with Docling-cleaned text."""
-    with pymupdf.open(PDF_DIR / f"{doc_name}.pdf") as pdf:
+    with pymupdf.open(pdf_path or PDF_DIR / f"{doc_name}.pdf") as pdf:
         # Postgres text cannot hold NUL; PyMuPDF emits it for some glyphs.
         return [page.get_text().replace("\x00", "") for page in pdf]
 
@@ -154,6 +156,80 @@ def build(
             stats["chunks_added"] += len(pending)
             s.commit()
     return stats
+
+
+_CLONE_COLS = (
+    "document_id, page_id, section_path, chunk_type, content, context_header, content_hash, "
+    "acl_scope, embedding, parent_id, bbox, meta"
+)
+
+
+def clone_version(s: Session, src: str, dst: str) -> int:
+    """Copy every chunk of `src` into the empty version `dst` (embeddings reused, $0).
+    Naive chunks have no parents, so parent_id is copied as is (NULL)."""
+    if s.scalar(select(ChunkRow.id).where(ChunkRow.index_version == dst).limit(1)) is not None:
+        return 0
+    if s.scalar(
+        select(ChunkRow.id).where(ChunkRow.index_version == src, ChunkRow.parent_id.is_not(None))
+    ):
+        raise ValueError(f"{src} has parent links; clone_version is for naive versions only")
+    res = s.execute(
+        sql(
+            f"INSERT INTO chunks ({_CLONE_COLS}, index_version) "
+            f"SELECT {_CLONE_COLS}, :dst FROM chunks WHERE index_version = :src"
+        ),
+        {"src": src, "dst": dst},
+    )
+    return int(getattr(res, "rowcount", 0) or 0)
+
+
+def index_pdf(
+    s: Session,
+    doc: DocumentRow,
+    pdf: Path,
+    version: str,
+    embedder: EmbedderLike,
+    size: int = 512,
+    overlap: int = 0,
+    meter: CostMeter | None = None,
+) -> int:
+    """Naive-index one already-ingested document from its PDF (PyMuPDF text, fixed
+    tokens within each page). Skips a document already in `version`. Returns chunks added."""
+    exists = s.scalar(
+        select(ChunkRow.id)
+        .where(ChunkRow.document_id == doc.id, ChunkRow.index_version == version)
+        .limit(1)
+    )
+    if exists is not None:
+        return 0
+    pages = {
+        p.page_no: p for p in s.scalars(select(PageRow).where(PageRow.document_id == doc.id)).all()
+    }
+    raw = pymupdf_pages(doc.title, pdf)
+    pending = [
+        (pages[i], c)
+        for i, t in enumerate(raw)
+        if i in pages
+        for c in fixed_token_chunks(t, size, overlap)
+        if c.strip()
+    ]
+    vectors, usage = embedder.embed([c for _, c in pending])
+    if meter:
+        meter.add("embed_index", usage)
+    for (p, c), v in zip(pending, vectors, strict=True):
+        s.add(
+            ChunkRow(
+                document_id=doc.id,
+                page_id=p.id,
+                chunk_type="text",
+                content=c,
+                content_hash=sha256_text(c),
+                acl_scope=doc.acl_scope,
+                index_version=version,
+                embedding=v,
+            )
+        )
+    return len(pending)
 
 
 if __name__ == "__main__":

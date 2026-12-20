@@ -37,11 +37,14 @@ from sqlalchemy.orm import Session
 
 from tieout.config import EVALS_DIR
 from tieout.db import DocumentRow, EntityRow, PageRow, session_factory
+from tieout.evals.financebench import Evidence, Question
 from tieout.facts.fir import MUNICIPALITIES, YEARS
 from tieout.facts.tools import calculator, get_fact
 
 MUNI_DIR = EVALS_DIR / "municipal"
 NUMERIC_FILE = MUNI_DIR / "numeric.jsonl"
+NARRATIVE_FILE = MUNI_DIR / "narrative.jsonl"  # drafts by Claude, approved by the user (ADR 0063)
+SPLIT_FILE = MUNI_DIR / "split.json"
 SEED = 20261220
 PER_MUNICIPALITY = {"value": 8, "yoy": 4, "ratio": 3}  # 15 x 4 = 60 (ADR 0066)
 
@@ -293,11 +296,93 @@ def write_numeric(items: list[Item], path: Path = NUMERIC_FILE) -> None:
     path.write_text("".join(json.dumps(asdict(i), sort_keys=True) + "\n" for i in items))
 
 
+# ---------------------------------------------------------------- harness
+
+
+def _read_jsonl(path: Path) -> list[dict[str, Any]]:
+    if not path.exists():
+        return []
+    return [json.loads(x) for x in path.read_text().splitlines() if x.strip()]
+
+
+def load_questions() -> list[Question]:
+    """Numeric items + approved narrative items as harness Questions.
+
+    Numeric items carry no gold pages (ADR 0066), so page metrics skip them.
+    """
+    out = []
+    for r in _read_jsonl(NUMERIC_FILE):
+        year = max(f["year"] for f in r["facts"])
+        out.append(
+            Question(
+                id=r["id"],
+                company=r["entity"],
+                doc_name=f"{_short(r['entity'])}_{year}_FS",
+                question_type=f"numeric-{r['template']}",
+                question_reasoning=None,
+                question=r["question"],
+                answer=r["answer"],
+                justification=r.get("formula"),
+                evidence=(),
+            )
+        )
+    for r in _read_jsonl(NARRATIVE_FILE):
+        if r.get("status") != "approved":
+            continue
+        ev = tuple(Evidence(doc, int(page), "", "") for doc, page in r["evidence"])
+        out.append(
+            Question(
+                id=r["id"],
+                company=r["entity"],
+                doc_name=ev[0].doc_name,
+                question_type="narrative",
+                question_reasoning=None,
+                question=r["question"],
+                answer=r["answer"],
+                justification=r.get("justification"),
+                evidence=ev,
+            )
+        )
+    return sorted(out, key=lambda q: q.id)
+
+
+def make_split(questions: list[Question], seed: int = SEED) -> dict[str, list[str]]:
+    """50/50, stratified by question type x municipality (ADR 0066)."""
+    strata: dict[tuple[str, str], list[str]] = defaultdict(list)
+    for q in questions:
+        strata[(q.question_type, q.company)].append(q.id)
+    rng = random.Random(seed)
+    dev: list[str] = []
+    test: list[str] = []
+    carry = 0  # alternate the odd item between dev and test across strata
+    for key in sorted(strata):
+        ids = sorted(strata[key])
+        rng.shuffle(ids)
+        n_dev = len(ids) // 2 + (len(ids) % 2 if carry == 0 else 0)
+        carry ^= len(ids) % 2
+        dev += ids[:n_dev]
+        test += ids[n_dev:]
+    return {"dev": sorted(dev), "test": sorted(test)}
+
+
+def write_split() -> str:
+    """Write the split once; refuses to overwrite (locked like ADR 0013)."""
+    from tieout.evals.split import file_sha256, split_bytes
+
+    if SPLIT_FILE.exists():
+        raise SystemExit(f"{SPLIT_FILE} exists; the municipal split is locked.")
+    SPLIT_FILE.write_bytes(split_bytes(make_split(load_questions())))
+    return file_sha256(SPLIT_FILE)
+
+
 def main(argv: list[str] | None = None) -> None:
     ap = argparse.ArgumentParser(description="Generate the municipal numeric questions from FIR.")
-    ap.add_argument("cmd", choices=["numeric"])
+    ap.add_argument("cmd", choices=["numeric", "split"])
     ap.add_argument("--write", action="store_true", help="write evals/municipal/numeric.jsonl")
     a = ap.parse_args(argv)
+    if a.cmd == "split":
+        print(f"split sha256 {write_split()}")
+        return
     with session_factory()() as s:
         items, pools = build(s)
     print(json.dumps(pools, indent=2))

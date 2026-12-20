@@ -5,6 +5,10 @@ Steps, each idempotent and resumable:
 - fetch: download to `data/raw/municipal/` (allowlisted hosts, rate limit, raw files
   never overwritten); `manifest.json` records source_url, retrieval date and SHA-256.
 - parse: Docling, cached by raw_hash (ADR 0016). Slow for budget books (CPU only).
+- naive: the naive row's index for this set, `naive-all-v1` = a $0 copy of the
+  FinanceBench `naive-v1` (left untouched, so its reported row stays reproducible)
+  plus PyMuPDF fixed-token chunks of the municipal documents, so the naive row
+  searches the same corpus as the struct-v1 rows.
 - ingest: the shared `ingest_document` (clean, structure, tables, hidden-text scan as
   for every new document since stage 5), then index into the active index version
   (embeddings reused where unchanged), link the year's FIR facts to its audited
@@ -30,7 +34,7 @@ from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
 from tieout.config import REPO_ROOT
-from tieout.db import DocumentRow, FactRow, session_factory
+from tieout.db import DocumentRow, FactRow, IndexVersionRow, session_factory
 from tieout.facts.fir import MUNICIPALITIES, USER_AGENT
 from tieout.ingest import parse
 from tieout.ingest.fetch import RateLimiter, fetch, sha256_file
@@ -194,9 +198,43 @@ def ingest_all(sources: list[Source]) -> list[dict[str, Any]]:
     return report
 
 
+NAIVE_SRC, NAIVE_ALL = "naive-v1", "naive-all-v1"
+
+
+def naive_all(sources: list[Source]) -> dict[str, Any]:
+    from tieout.index import naive
+    from tieout.index.embeddings import Embedder
+    from tieout.llm.base import CostMeter
+
+    meter = CostMeter()
+    embedder = Embedder()
+    out: dict[str, Any] = {"cloned": 0, "chunks_added": 0}
+    with session_factory()() as s:
+        src = s.get(IndexVersionRow, NAIVE_SRC)
+        if src is None:
+            raise SystemExit(f"{NAIVE_SRC} missing; build the FinanceBench naive index first")
+        naive.ensure_index_version(s, NAIVE_ALL, src.embedding_model, src.chunking_config)
+        out["cloned"] = naive.clone_version(s, NAIVE_SRC, NAIVE_ALL)
+        s.commit()
+        for src_doc in sources:
+            doc = s.scalar(
+                select(DocumentRow).where(DocumentRow.raw_hash == sha256_file(src_doc.dest))
+            )
+            if doc is None:
+                print(f"{src_doc.title}: not ingested yet")
+                continue
+            n = naive.index_pdf(s, doc, src_doc.dest, NAIVE_ALL, embedder, meter=meter)
+            s.commit()
+            out["chunks_added"] += n
+            print(f"{src_doc.title}: +{n} naive chunks", flush=True)
+    out["usd"] = meter.total_usd()
+    print(out)
+    return out
+
+
 def main(argv: list[str] | None = None) -> None:
     ap = argparse.ArgumentParser(description="Stage-7 municipal corpus.")
-    ap.add_argument("cmd", choices=["fetch", "parse", "ingest"])
+    ap.add_argument("cmd", choices=["fetch", "parse", "ingest", "naive"])
     ap.add_argument("--only", help="substring of a document title, e.g. BURLINGTON_2023")
     a = ap.parse_args(argv)
     sources = [s for s in load_sources() if not a.only or a.only in s.title]
@@ -204,6 +242,8 @@ def main(argv: list[str] | None = None) -> None:
         fetch_all(sources)
     elif a.cmd == "parse":
         parse_all(sources)
+    elif a.cmd == "naive":
+        naive_all(sources)
     else:
         ingest_all(sources)
 
