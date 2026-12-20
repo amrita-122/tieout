@@ -42,6 +42,9 @@ _MONTH_BEFORE = re.compile(
 )
 _FORM_AFTER = re.compile(r"^-?[A-Z](?:s\b|(?![a-z]))")  # 10-K, 10-Q, 8-K, S-1
 # dates (2017-01-31, 12/31/2017, 31.12.2017) are masked before numbers are read
+# Company names that look like amounts: "3M" is 3M Company, not 3 million. Only bare, with
+# no currency sign ("$3M" stays an amount). Add a name here when a filer like it is added.
+_NAMES = re.compile(r"(?<![$€£¥\w.,])3M\b")
 _DATES = re.compile(
     r"\b\d{4}-\d{1,2}-\d{1,2}\b|\b\d{1,2}/\d{1,2}/\d{2,4}\b|\b\d{1,2}\.\d{1,2}\.\d{4}\b"
 )
@@ -72,6 +75,7 @@ def parse_numbers(text: str, *, skip_years: bool = True) -> list[Written]:
     """Numbers as written in `text`. Bare 4-digit years and citation ids are skipped."""
     out = []
     text = _DATES.sub(lambda m: " " * len(m.group(0)), text)  # same offsets, no digits
+    text = _NAMES.sub(lambda m: " " * len(m.group(0)), text)
     for m in NUM.finditer(text):
         raw = m.group("num")
         plain = raw.replace(",", "")

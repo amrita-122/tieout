@@ -519,3 +519,10 @@ def test_an_input_of_a_cited_calculation_is_never_corrected_to_its_result() -> N
     assert (st, ids, corr) == ("verified", ["K1"], None) and "input of K1" in note
     st, _, corr, _ = check_numeric("to $1,500 million at July 29", ["K1"], ev)
     assert st == "corrected" and corr is not None  # not an input: the old rule applies
+
+
+def test_a_company_called_3m_is_not_three_million() -> None:
+    got = [
+        w.value for w in parse_numbers("3M's FY2018 capex was $1,577 million; 3M Company paid $3M.")
+    ]
+    assert got == [Decimal("1577000000"), Decimal("3000000")]
