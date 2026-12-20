@@ -5,7 +5,16 @@ from decimal import Decimal
 
 from tieout.evals.financebench import Evidence, Question
 from tieout.evals.metrics import numeric_match
-from tieout.evals.municipal import Item, _page_has, make_split, money, pct, printed_forms, sample
+from tieout.evals.municipal import (
+    Item,
+    gold_tolerance,
+    make_split,
+    money,
+    page_numbers,
+    pct,
+    sample,
+    supports,
+)
 from tieout.evals.run import aggregate, score_question
 from tieout.llm.base import CostMeter
 
@@ -33,15 +42,22 @@ def test_gold_matches_answers_in_dollars_thousands_or_millions() -> None:
     assert numeric_match("$608 thousand", money(Decimal("607557")))
 
 
-def test_printed_forms_and_page_matching() -> None:
-    assert set(printed_forms(Decimal("331621952"))) == {"331,621", "331,622", "331,621,952"}
-    assert _page_has("Total revenues 331,622 327,702", "331,622", False)
-    assert not _page_has("1,331,622", "331,622", False)
-    assert not _page_has("331,622,000", "331,622", False)
-    assert not _page_has("331,622.5", "331,622", False)
-    assert _page_has("Annual deficit (1,501)", "1,501", True)
-    assert _page_has("Annual deficit $ (1,501)", "1,501", True)
-    assert not _page_has("Annual surplus 1,501", "1,501", True)
+def test_supports_within_gold_precision() -> None:
+    v = Decimal("2718396672")  # gold "$2,718 million", tolerance $0.5M
+    assert gold_tolerance(v) == Decimal("500000")
+    assert supports("| Accumulated surplus | 2718398 | 2535655 |", v)  # FS in $000s, off $1.3k
+    assert supports("Accumulated surplus 2,718,396,672", v)
+    assert not supports("| Accumulated surplus | 2719398 |", v)  # off $1.0M
+    assert not supports("| 12718398 |", v)
+    assert supports("| Annual deficit | (1,501) |", Decimal("-1500500"))
+    assert supports("| Equity in loss | -1501 |", Decimal("-1500500"))
+    assert not supports("| Annual surplus | 1,501 |", Decimal("-1500500"))
+    assert not supports("| 2,718.4 |", v)  # decimals are not read as thousands
+    assert page_numbers("Total (note 5) 331,622 (1,501)") == [
+        (Decimal(5), False),
+        (Decimal(331622), False),
+        (Decimal(1501), True),
+    ]
 
 
 def _item(i: int, template: str, concept: str) -> Item:
@@ -67,10 +83,12 @@ def test_sample_is_deterministic_and_one_value_per_concept() -> None:
     b = sample(pool, random.Random(1))
     assert [i.id for i in a] == [i.id for i in b]
     values = [i for i in a if i.template == "value"]
-    assert len(values) == 5  # only 5 distinct concepts available (cap 8)
-    assert len({i.facts[0]["concept"] for i in values}) == 5
     assert sum(i.template == "yoy" for i in a) == 4
     assert sum(i.template == "ratio" for i in a) == 2  # pool smaller than the cap
+    # 5 distinct concepts first, then topped up to 15 in total with repeat concepts
+    assert len(a) == 15 and len(values) == 9
+    assert len({i.facts[0]["concept"] for i in values[:5]}) == 5
+    assert len({i.id for i in a}) == 15
 
 
 # --- harness ------------------------------------------------------------------------
@@ -116,3 +134,18 @@ def test_municipal_split_is_balanced_per_stratum() -> None:
             total = sum(q.question_type == t and q.company == c for q in qs)
             assert abs(2 * n_dev - total) <= 1
     assert make_split(qs) == sp  # deterministic
+
+
+def test_question_wording() -> None:
+    from tieout.evals.municipal import value_question
+
+    assert value_question("City of Niagara Falls", "Revenue", 2023) == (
+        "According to its audited consolidated financial statements, what were the City of "
+        "Niagara Falls' total revenues for 2023?"
+    )
+    assert value_question("Town of Oakville", "DepreciationAndAmortization", 2022).endswith(
+        "what was the Town of Oakville's amortization expense for 2022?"
+    )
+    assert value_question("City of St. Catharines", "LongTermDebt", 2024).endswith(
+        "what was the City of St. Catharines' long-term debt as at December 31, 2024?"
+    )

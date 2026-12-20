@@ -10,10 +10,12 @@ quoted in dollars, thousands (as the statements print them) or millions can matc
 (METRICS.md numeric-match rule, unchanged); percentages to one decimal.
 
 Tie-out (answerability, like FinanceBench's usable check): a FIR value is used only if
-the same number is printed in that city's audited statements for that year or the next
-year's comparative column (thousands or dollars, either rounding, parentheses for
-negatives). FIR and the statements can group lines differently; a value the documents
-do not show is not a fair question. The pages it was found on are kept as provenance,
+that city's audited statements for that year (or the next year's comparative column)
+print a number equal to it within the gold's own precision (half a unit of the last
+digit of the 4-significant-figure gold, as thousands or dollars; sign checked). FIR is
+filed separately from the statements, so small differences (a few $k) are common and
+fine at that precision; FIR also groups many lines differently (user fees, functional
+expenses), and a value the documents do not show is not a fair question. The pages it was found on are kept as provenance,
 not as gold pages (ADR 0066: page metrics use narrative questions only). The check
 reads only FIR and the documents, never system output.
 
@@ -48,7 +50,7 @@ SPLIT_FILE = MUNI_DIR / "split.json"
 SEED = 20261220
 PER_MUNICIPALITY = {"value": 8, "yoy": 4, "ratio": 3}  # 15 x 4 = 60 (ADR 0066)
 
-# concept -> wording in a question ("what were {city}'s {label} ...")
+# concept -> wording in a question; "at year end" marks a balance (asked "as at Dec 31")
 VALUE_CONCEPTS: dict[str, str] = {
     "Revenue": "total revenues",
     "TotalExpenses": "total expenses",
@@ -66,26 +68,51 @@ VALUE_CONCEPTS: dict[str, str] = {
     "RecreationCulturalExpenses": "expenses for recreation and cultural services",
     "SalariesWagesBenefits": "salaries, wages and employee benefits expense",
     "DepreciationAndAmortization": "amortization expense",
+    "ContractedServices": "contracted services expense",
+    "InterestExpense": "interest expense on long-term debt",
+    "TotalFinancialAssets": "total financial assets at year end",
 }
-YOY_CONCEPTS = ("Revenue", "TotalExpenses", "PropertyTaxation", "UserFees", "TangibleCapitalAssets")
+YOY_CONCEPTS = (
+    "Revenue",
+    "TotalExpenses",
+    "AccumulatedSurplus",
+    "TangibleCapitalAssets",
+    "CashAndEquivalents",
+    "LongTermDebt",
+    "SalariesWagesBenefits",
+    "PropertyTaxation",
+    "UserFees",
+)
 # (part, whole, wording with {city})
 RATIOS: tuple[tuple[str, str, str], ...] = (
-    ("PropertyTaxation", "Revenue", "of the {city}'s total revenues came from property taxation"),
+    ("PropertyTaxation", "Revenue", "of {city} total revenues came from property taxation"),
     (
         "UserFees",
         "Revenue",
-        "of the {city}'s total revenues came from user fees and service charges",
+        "of {city} total revenues came from user fees and service charges",
     ),
     (
         "ProtectionServicesExpenses",
         "TotalExpenses",
-        "of the {city}'s total expenses went to protection services",
+        "of {city} total expenses went to protection services",
     ),
     (
         "TransportationServicesExpenses",
         "TotalExpenses",
-        "of the {city}'s total expenses went to transportation services",
+        "of {city} total expenses went to transportation services",
     ),
+    ("AnnualSurplus", "Revenue", "of {city} total revenues was its annual surplus"),
+    (
+        "SalariesWagesBenefits",
+        "TotalExpenses",
+        "of {city} total expenses was salaries, wages and employee benefits",
+    ),
+    (
+        "DepreciationAndAmortization",
+        "TotalExpenses",
+        "of {city} total expenses was amortization",
+    ),
+    ("LongTermDebt", "TotalLiabilities", "of {city} total liabilities was long-term debt"),
 )
 
 
@@ -114,20 +141,34 @@ def pct(v: Decimal) -> str:
     return f"{v.quantize(Decimal('0.1'), rounding=ROUND_HALF_UP)}%"
 
 
-def printed_forms(v: Decimal) -> list[str]:
-    """How a statement may print `v`: thousands (either rounding) or whole dollars."""
-    a = abs(v)
-    th = {int((a / 1000).to_integral_value(rounding=ROUND_HALF_UP)), int(a // 1000)}
-    out = [f"{t:,}" for t in th if t >= 100] + [f"{int(a):,}"]
+def gold_tolerance(v: Decimal) -> Decimal:
+    """Half a unit of the last digit `money(v)` shows, in dollars (the scoring precision)."""
+    m = abs(v) / Decimal(1_000_000)
+    decimals = max(0, 3 - m.adjusted()) if m else 0
+    return Decimal(1).scaleb(-decimals) / 2 * Decimal(1_000_000)
+
+
+_NUM = re.compile(r"(?<![\w.,])(\(?)\s*(-?)\s*\$?\s*(\d{1,3}(?:,\d{3})+|\d+)(?![\d.,]\d)\s*(\)?)")
+
+
+def page_numbers(text: str) -> list[tuple[Decimal, bool]]:
+    """(absolute value, negative?) of every integer printed on a page."""
+    out = []
+    for m in _NUM.finditer(text):
+        neg = bool(m.group(2)) or (bool(m.group(1)) and bool(m.group(4)))
+        out.append((Decimal(m.group(3).replace(",", "")), neg))
     return out
 
 
-def _page_has(text: str, form: str, negative: bool) -> bool:
-    n = re.escape(form)
-    if negative:
-        pat = rf"\(\s*\$?\s*{n}\s*\)|-\s*\$?\s*{n}(?![\d,])"
-        return re.search(rf"(?<![\d,]){pat}", text) is not None
-    return re.search(rf"(?<![\d,.]){n}(?![\d,]|\.\d)", text) is not None
+def supports(text: str, v: Decimal) -> bool:
+    """Does the page print `v` (as thousands or dollars) within the gold's precision?"""
+    tol = gold_tolerance(v)
+    for n, neg in page_numbers(text):
+        if neg != (v < 0) or n < 100:
+            continue
+        if any(abs(n * f - abs(v)) <= tol for f in (1000, 1)):
+            return True
+    return False
 
 
 def tie_out(s: Session, entity: str, year: int, v: Decimal) -> list[list[Any]]:
@@ -143,13 +184,12 @@ def tie_out(s: Session, entity: str, year: int, v: Decimal) -> list[list[Any]]:
             DocumentRow.fiscal_period.in_((f"FY{year}", f"FY{year + 1}")),
         )
     ).all()
-    forms = printed_forms(v)
     hits = []
     for doc_id, title in docs:
         for page_no, text in s.execute(
             select(PageRow.page_no, PageRow.text_clean).where(PageRow.document_id == doc_id)
         ):
-            if any(_page_has(text, f, v < 0) for f in forms):
+            if supports(text, v):
                 hits.append([title, page_no])
     return sorted(hits)
 
@@ -168,6 +208,21 @@ def _fact(
         "source_ref": r.provenance.source_ref,
     }
     return Decimal(r.value), prov
+
+
+def possessive(entity: str) -> str:
+    """'the City of Burlington's', 'the City of Niagara Falls''."""
+    return f"the {entity}'" if entity.endswith("s") else f"the {entity}'s"
+
+
+def value_question(entity: str, concept: str, year: int) -> str:
+    label = VALUE_CONCEPTS[concept]
+    lead = "According to its audited consolidated financial statements"
+    if label.endswith(" at year end"):
+        item = label.removesuffix(" at year end")
+        return f"{lead}, what was {possessive(entity)} {item} as at December 31, {year}?"
+    verb = "were" if label.endswith("revenues") else "was"
+    return f"{lead}, what {verb} {possessive(entity)} {label} for {year}?"
 
 
 def _merge(a: list[list[Any]], b: list[list[Any]]) -> list[list[Any]]:
@@ -199,13 +254,7 @@ def candidates(s: Session, entity: str) -> dict[str, list[Item]]:
                 id=f"muni_{short}_{y}_{concept}",
                 entity=entity,
                 template="value",
-                question=(
-                    f"According to its audited consolidated financial statements, what were the "
-                    f"{entity}'s {VALUE_CONCEPTS[concept]} for {y}?"
-                    if "year end" not in VALUE_CONCEPTS[concept]
-                    else f"According to its audited consolidated financial statements, what was the "
-                    f"{entity}'s {VALUE_CONCEPTS[concept]} {y}?"
-                ),
+                question=value_question(entity, concept, y),
                 answer=money(v),
                 gold_value=str(v),
                 formula=None,
@@ -226,7 +275,7 @@ def candidates(s: Session, entity: str) -> dict[str, list[Item]]:
                     entity=entity,
                     template="yoy",
                     question=(
-                        f"By what percentage did the {entity}'s {label} change from {y - 1} to "
+                        f"By what percentage did {possessive(entity)} {label} change from {y - 1} to "
                         f"{y}, according to its audited consolidated financial statements?"
                     ),
                     answer=pct(calc.result),
@@ -248,7 +297,7 @@ def candidates(s: Session, entity: str) -> dict[str, list[Item]]:
                     entity=entity,
                     template="ratio",
                     question=(
-                        f"In {y}, what percentage {wording.format(city=entity)}, "
+                        f"In {y}, what percentage {wording.format(city=possessive(entity))}, "
                         f"according to its audited consolidated financial statements?"
                     ),
                     answer=pct(calc.result),
@@ -262,22 +311,27 @@ def candidates(s: Session, entity: str) -> dict[str, list[Item]]:
 
 
 def sample(pool: dict[str, list[Item]], rng: random.Random) -> list[Item]:
-    """PER_MUNICIPALITY items per template; value items spread over concepts and years."""
+    """PER_MUNICIPALITY items per template (value items: one per concept). A template
+    whose pool is short is topped up with further value items, so every municipality
+    gets the same number of questions."""
     picked: list[Item] = []
+    spare: list[Item] = []
     for template, n in PER_MUNICIPALITY.items():
         items = sorted(pool.get(template, []), key=lambda i: i.id)
         rng.shuffle(items)
-        if template == "value":  # at most one question per concept
+        if template == "value":
             seen: set[str] = set()
-            uniq = []
+            uniq: list[Item] = []
+            rest: list[Item] = []
             for it in items:
                 c = it.facts[0]["concept"]
-                if c not in seen:
-                    seen.add(c)
-                    uniq.append(it)
+                (rest if c in seen else uniq).append(it)
+                seen.add(c)
             items = uniq
+            spare = uniq[n:] + rest
         picked += items[:n]
-    return picked
+    short = sum(PER_MUNICIPALITY.values()) - len(picked)
+    return picked + spare[: max(short, 0)]
 
 
 def build(s: Session, seed: int = SEED) -> tuple[list[Item], dict[str, dict[str, int]]]:
@@ -294,6 +348,46 @@ def build(s: Session, seed: int = SEED) -> tuple[list[Item], dict[str, dict[str,
 def write_numeric(items: list[Item], path: Path = NUMERIC_FILE) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text("".join(json.dumps(asdict(i), sort_keys=True) + "\n" for i in items))
+
+
+def all_fir_concepts() -> list[str]:
+    from tieout.facts.aliases import all_concepts
+
+    return sorted(c.name for c in all_concepts().values() if c.fir)
+
+
+def tieout_report(s: Session) -> str:
+    """Markdown: does each FIR value appear in the audited statements? (city x concept x year)"""
+    rows = []
+    hits = total = 0
+    per_concept: dict[str, list[int]] = defaultdict(lambda: [0, 0])
+    for concept in all_fir_concepts():
+        cells = []
+        for entity in MUNICIPALITIES:
+            marks = ""
+            for y in YEARS:
+                f = _fact(s, entity, concept, y)
+                if f is None:
+                    marks += "·"
+                    continue
+                ok = bool(tie_out(s, entity, y, f[0]))
+                marks += "✓" if ok else "✗"
+                hits += ok
+                total += 1
+                per_concept[concept][0] += ok
+                per_concept[concept][1] += 1
+            cells.append(marks)
+        h, t = per_concept[concept]
+        rows.append(f"| {concept} | " + " | ".join(cells) + f" | {h}/{t} |")
+    head = (
+        "| Concept | " + " | ".join(_short(e).title() for e in MUNICIPALITIES) + " | Tied |\n"
+        "| --- | " + " | ".join("---" for _ in MUNICIPALITIES) + " | --- |"
+    )
+    return (
+        f"FIR values printed in the audited statements: **{hits}/{total}** "
+        f"({hits / total:.0%}). Marks per city: {', '.join(map(str, YEARS))}; "
+        "✓ printed, ✗ not printed, · not reported in FIR.\n\n" + head + "\n" + "\n".join(rows)
+    )
 
 
 # ---------------------------------------------------------------- harness
@@ -377,11 +471,15 @@ def write_split() -> str:
 
 def main(argv: list[str] | None = None) -> None:
     ap = argparse.ArgumentParser(description="Generate the municipal numeric questions from FIR.")
-    ap.add_argument("cmd", choices=["numeric", "split"])
+    ap.add_argument("cmd", choices=["numeric", "split", "tieout"])
     ap.add_argument("--write", action="store_true", help="write evals/municipal/numeric.jsonl")
     a = ap.parse_args(argv)
     if a.cmd == "split":
         print(f"split sha256 {write_split()}")
+        return
+    if a.cmd == "tieout":
+        with session_factory()() as s:
+            print(tieout_report(s))
         return
     with session_factory()() as s:
         items, pools = build(s)

@@ -5,6 +5,12 @@ Format: the problem, the options, Claude's recommendation, the stage where it bl
 
 ## Open
 
+- **#50. Hidden-text scan drops a whole municipal table (stage 7; guardrail, no change made).** The `hidden_tiny` rule (< 2 pt text, ADR 0045) quarantines the *whole unit* that contains a matching span. In OAKVILLE_2022_FS page 7 a stray tiny fragment ("331,087375") sits inside the Statement of Operations table, so the whole table is out of the index (plus 2 note sentences in OAKVILLE_2023_FS). The same 2022 figures are still printed as comparatives in OAKVILLE_2023_FS, so 2022 questions stay answerable. Kept as approved for now; final counts across the 20 documents go in the session log.
+  - *Option A (current):* keep unit-level quarantine; report it as a known false positive in the municipal results.
+  - *Option B:* strip only the matched tiny span and keep the rest of the unit. Changes a measured defense, so the red-team set would need a re-run (≈ $0.50).
+  - *Option C:* scan off for the municipal corpus, as for the FinanceBench batch.
+  **Recommendation:** A for stage 7 (no rule change mid-stage); consider B with red-team v2.
+
 - **#40. CI eval gate (stage 5; "CI fails on regression").** `.github/workflows/ci.yml` runs lint, types, migrations, all tests (incl. the ACL leak tests) and the web checks, with no secrets. A dev-subset eval gate needs ANTHROPIC_API_KEY and OPENAI_API_KEY as GitHub repo secrets. It would cost ≈ $0.01–0.03 per CI run, for retrieval-only page R@5 on a fixed 15-question dev subset plus the guardrail rules. It also needs a CI database with the corpus. Options:
   - A. Retrieval-only gate on a small fixture index built in CI (≈ $0.01/run for query embeddings; OpenAI secret only).
   - B. Gate against a hosted DB snapshot (needs a paid resource).
