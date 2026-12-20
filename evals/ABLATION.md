@@ -22,6 +22,7 @@ Commits were re-hashed on 2026-12-11 (trailer removal); run SHAs are pre-rewrite
 | + facts route + calculator (on row-2 retrieval; abstained 0.120) | 0.907 | 0.407 [0.31, 0.51] | 0.244 | 0.283 | 0.676 (n=37) [0.51, 0.81] | 0.707 [0.60, 0.80] | $0.00098 (all) | 11.4 s | 20 @ 7db4f12 |
 | + claim verifier, ⚠ policy B (on row-2 retrieval; faithfulness 0.897 → 0.905; abstained 0.173) | 0.907 | 0.440 [0.33, 0.55] | 0.271 | 0.312 | 0.676 → 0.676 (n=37) [0.51, 0.81] | 0.707 [0.60, 0.80] | $0.00181 (all) | 22.8 s | 21 @ 95dc0bb |
 | **+ claim verifier on the final stage-2 stack** (router + facts + calculator + verifier, ⚠ policy B; ADR 0022 re-run; faithfulness 0.869 → 0.877; abstained 0.107) | 0.973 | 0.756 [0.67, 0.84] | 0.520 | 0.563 | 0.676 → 0.649 (n=37) [0.49, 0.81] | 0.733 [0.63, 0.83] | $0.00201 (all) | 22.8 s | 65 @ 7ffec1d |
+| **Chat agent** (stage 6, ADR 0058): tool loop (search_filings, get_fact, compare_periods, calculator), 6-call cap, same verifier; faithfulness 0.873, abstained 0.093. Page/doc recall count only the 41/75 questions where it chose to search (0.732 page R@5 on those). vs run 65 on the same 75: 7 fixed, 6 broken, McNemar p = 1.0 | 0.547 | 0.400 [0.29, 0.52] | 0.233 | 0.273 | 0.784 → 0.703 (n=37) | 0.747 [0.64, 0.84] | $0.00252 (all) | 27.3 s | 91 @ f31988a |
 | + bounded agent loop (plan → retrieve → draft → verify → retry ≤2, $0.05 / 90 s caps; ADR 0036) — **not in stack** (no gain over row 65; 2× cost and p95; faithfulness 0.833 → 0.847; abstained 0.147) | 0.973 | 0.722 [0.63, 0.81] | 0.529 | 0.558 | 0.676 → 0.703 (n=37) [0.54, 0.84] | 0.707 [0.60, 0.80] | $0.00340 (all) | 46.1 s | 68 @ cc46b15 |
 
 ## Dev (n = 75)
@@ -51,6 +52,8 @@ Commits were re-hashed on 2026-12-11 (trailer removal); run SHAs are pre-rewrite
 | + rerank bge-reranker-v2-m3, top 30, after two-stage — not kept | 0.987 | 0.720 [0.62, 0.81] | 0.464 | 0.523 | 0.385 (n=26) | 0.560 [0.45, 0.67] | 0.267 | $0.00061 (all) | 58.9 s | 51 @ 50000d6 |
 | + context assembly, on two-stage (dedupe, 8 chunks, 6k budget, edges order, citation ids) — **kept** | 1.000 | 0.773 [0.69, 0.85] | 0.635 | 0.649 | 0.654 (n=26) | 0.600 [0.49, 0.71] | 0.253 | $0.00069 (all) | 7.1 s | 54 @ a29b200 |
 | Bounded agent loop on the final stage-3 stack (no faithfulness judge; no full-dev run of the plain stage-3 stack exists to compare, so the comparison is on test vs run 65) | 0.987 | 0.793 [0.71, 0.87] | 0.628 | 0.652 | 0.885 (n=26) | 0.640 [0.53, 0.75] | 0.227 | $0.00348 (all) | 89.7 s | 67 @ cc46b15 |
+| Chat agent, first full run (no faithfulness judge) | 0.573 | 0.440 [0.33, 0.55] | 0.253 | 0.294 | 0.769 → 0.731 (n=26) | 0.693 [0.59, 0.79] | 0.200 | $0.00289 (all) | 33.3 s | 89 @ 7a320d1 |
+| Chat agent after dev fixes: one get_fact call takes many lookups, an explicit "no calls left" turn, empty answers abstain | 0.587 | 0.427 [0.32, 0.54] | 0.265 | 0.300 | 0.962 (n=26) | 0.787 [0.69, 0.88] | 0.067 | $0.00271 (all) | 28.0 s | 90 @ f31988a |
 
 ### Stage-2 test notes (2026-12-12)
 
@@ -70,6 +73,16 @@ Commits were re-hashed on 2026-12-11 (trailer removal); run SHAs are pre-rewrite
 - **Rerankers hurt here:** both cross-encoders lower page R@5 whether they run before or after two-stage, and v2-m3 adds about 50 s p95 on CPU. They are kept as rows (ADR 0019 asks for both) but out of the stack.
 
 Brackets are bootstrap 95% CIs. For reference, the 2026 study's best page recall@5 baseline is 0.46. Its setup differs from ours, so the numbers aren't directly comparable.
+
+### Stage-6 chat agent notes (2026-12-20)
+
+- Spend for the whole stage: $2.56 of the $4 approved (runs 88–91; the first attempt failed on credit before any call).
+- Dev, run 89 → 90: 11 of 15 abstentions were the 6-call cap hit while fetching facts one at a time; 4 of those then wrote tool-call text as the answer. Batching get_fact and telling the model it has no calls left fixed both. Run 88 (8-question smoke) also showed the verifier "correcting" an input of a calculation to its result; fixed in 7a320d1 with a unit test.
+- Test, vs the plain final stack (run 65): correct 0.747 vs 0.733, not a real difference (13 discordant questions, 7 vs 6). Numeric match 0.703 vs 0.649. Faithfulness 0.873 vs 0.877. $/query 0.00252 vs 0.00201 (+25%); p95 27.3 s vs 22.8 s.
+- On test the verifier lowered numeric match (0.784 → 0.703, about 3 of 37 questions). On dev it did not. Test rows were not opened; finding why needs a fresh dev look.
+- Retrieval columns are not comparable with the plain rows: the agent searches only when it decides to.
+- Corpus drift since run 65: 5 live 10-Ks and SYNTHETIC restricted notes were added to struct-v1. Public questions don't target them, but retrieval can see the live 10-Ks.
+- Not measured on the agent: the red-team (injection) set and the ACL leak probes through `/ask`.
 
 ## Change explanations: plain pipeline vs bounded agent (ADR 0036)
 
