@@ -30,6 +30,7 @@ ALLOWED_HOSTS = frozenset(
         "raw.githubusercontent.com",  # FinanceBench (patronus-ai/financebench)
         "www.sec.gov",
         "data.sec.gov",
+        "efis.fma.csc.gov.on.ca",  # Ontario FIR open data (ADR 0064)
     }
 )
 

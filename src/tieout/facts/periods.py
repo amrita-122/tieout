@@ -8,6 +8,8 @@
   facts filed in the 10-K (fp=FY) or 10-Q (fp=Q1..Q3) the SEC tags with that fy/fp.
   52/53-week years and naming quirks (Foot Locker's fiscal 2022 ends in Jan 2023)
   come out right because nothing is inferred from the calendar.
+- Municipalities (Ontario FIR) report calendar years: FY2023 ends 2023-12-31, read
+  from the FIR facts the same way (ADR 0065).
 """
 
 from __future__ import annotations
@@ -89,6 +91,16 @@ def fiscal_period_end(s: Session, entity_id: int, fp: FiscalPeriod) -> date | No
     """End date of a fiscal period, read from the company's own filings (see module doc)."""
     if fp.fp == "Q4":
         return fiscal_period_end(s, entity_id, FiscalPeriod(fp.fy, "FY"))
+    if fp.fp == "FY":
+        fir = s.scalar(
+            select(func.max(FactRow.period_end)).where(
+                FactRow.entity_id == entity_id,
+                FactRow.source == "fir",
+                FactRow.fy == fp.fy,
+            )
+        )
+        if fir is not None:
+            return fir
     forms = ("10-K", "10-K/A") if fp.fp == "FY" else ("10-Q", "10-Q/A")
     q = select(func.max(FactRow.period_end)).where(
         FactRow.entity_id == entity_id,

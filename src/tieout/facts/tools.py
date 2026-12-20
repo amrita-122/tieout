@@ -113,9 +113,17 @@ def get_fact(
                 reason=f"no filing found for {spec.fiscal.label}",
             )
     searched = []
-    for tag in c.tags:
+    tags, unit = c.for_entity(ent.entity_type)
+    if not tags:
+        return FactResult(
+            "not_found",
+            entity=ent.name,
+            concept=c.name,
+            reason=f"concept not reported by a {ent.entity_type}",
+        )
+    for tag in tags:
         searched.append(tag)
-        rows = _candidates(s, ent.id, tag, c.unit, spec, resolved_end)
+        rows = _candidates(s, ent.id, tag, unit, spec, resolved_end)
         if as_reported_in:
             rows = [r for r in rows if r.accession_no == as_reported_in]
         if not rows:
