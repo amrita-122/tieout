@@ -5,7 +5,15 @@ from typing import Any, cast
 
 import pytest
 
-from tieout.agents.chat import ChatCaps, ChatResult, ToolBox, run_chat, system_prompt, tool_specs
+from tieout.agents.chat import (
+    NO_CALLS_LEFT,
+    ChatCaps,
+    ChatResult,
+    ToolBox,
+    run_chat,
+    system_prompt,
+    tool_specs,
+)
 from tieout.agents.loop import TeeMeter
 from tieout.agents.tools import FilingTools, Ledger, ToolArgError, check_constants
 from tieout.facts.tools import FactResult, Provenance
@@ -77,8 +85,10 @@ def go(
 
     def verify(draft: str, ev: Evidence, m: CostMeter) -> Verified:
         bad = vs.pop(0) if vs else False
-        c = Claim(text=draft, kind="narrative", status="unsupported", warning=True)
-        return Verified(draft, [c] if bad else [], bad, [])
+        if not draft.strip() or draft == "NOCLAIMS":
+            return Verified(draft, [], False, [])
+        c = Claim(text=draft, kind="narrative", status="unsupported" if bad else "verified")
+        return Verified(draft, [c.model_copy(update={"warning": bad})], bad, [])
 
     res = run_chat(
         "Q?",
@@ -117,6 +127,23 @@ def test_tool_cap_takes_the_tools_away_and_the_answer_is_still_verified() -> Non
     assert res.tool_calls == 3 and len(tools.searches) == 3
     assert llm.allowed == [True, True, False] and res.capped == "tool_calls"
     assert res.outcome == "answered" and res.steps[-1] == "verify"
+    assert llm.seen[-1][-1] == NO_CALLS_LEFT  # told, not just denied
+
+
+def test_an_answer_with_nothing_to_check_abstains() -> None:
+    res, *_ = go([("NOCLAIMS", [])])
+    assert (res.outcome, res.stop_reason) == ("abstained", "no_claims")
+
+
+def test_one_get_fact_call_takes_many_lookups() -> None:
+    look = [
+        {"entity": "ACME", "concept": "Revenue", "period": p, "span": None}
+        for p in ("FY2021", "FY2022", "FY1990")
+    ]
+    res, llm, led, _ = go([("", [("get_fact", {"lookups": look})]), ("A.", [])])
+    out = cast(list[ToolOutput], llm.seen[1][-1])[0].content
+    assert res.tool_calls == 1 and list(led.evidence.facts) == ["F1", "F2"]
+    assert "[F2]" in out and "FY1990: not found" in out
 
 
 @pytest.mark.parametrize(
@@ -148,7 +175,9 @@ def test_empty_answer_abstains_without_a_verdict() -> None:
 
 def test_bad_calls_come_back_as_errors_and_use_up_a_call() -> None:
     bad = ("search_filings", {"query": "x", "entity": "Nobody", "period": None})
-    res, llm, _, _ = go([("", [bad, ("delete_filing", {}), ("get_fact", {})]), ("A.", [])])
+    res, llm, _, _ = go(
+        [("", [bad, ("delete_filing", {}), ("get_fact", {"lookups": []})]), ("A.", [])]
+    )
     outs = cast(list[ToolOutput], llm.seen[1][-1])
     assert all(o.is_error for o in outs) and res.tool_calls == 3
     assert "not on the watchlist" in outs[0].content and "unknown tool" in outs[1].content

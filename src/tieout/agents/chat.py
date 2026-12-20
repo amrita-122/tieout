@@ -80,6 +80,13 @@ def system_prompt(companies: list[str], max_calls: int) -> str:
     )
 
 
+MAX_LOOKUPS = 12  # facts per get_fact call (the router's plan allows as many)
+NO_CALLS_LEFT = (
+    "No tool calls are left. Answer now, in plain text, from the evidence above. Do not "
+    "write tool calls. If the evidence is not enough, say what is missing."
+)
+
+
 def _obj(props: dict[str, Any]) -> dict[str, Any]:
     return {
         "type": "object",
@@ -128,10 +135,20 @@ def tool_specs() -> list[ToolSpec]:
         ),
         ToolSpec(
             "get_fact",
-            "Official reported (XBRL) company total for one concept and period, with id [F#], "
-            "or not found. Balance-sheet concepts are read at the period end. Concepts:\n"
-            + concepts,
-            _obj({"entity": entity, "concept": concept, "period": period, "span": span}),
+            "Official reported (XBRL) company totals, each with id [F#] or not found. Put "
+            f"every value you need in one call (up to {MAX_LOOKUPS} lookups), e.g. revenue and "
+            "capital expenditure for three years. Balance-sheet concepts are read at the "
+            "period end. Concepts:\n" + concepts,
+            _obj(
+                {
+                    "lookups": {
+                        "type": "array",
+                        "items": _obj(
+                            {"entity": entity, "concept": concept, "period": period, "span": span}
+                        ),
+                    }
+                }
+            ),
         ),
         ToolSpec(
             "compare_periods",
@@ -249,10 +266,26 @@ class ToolBox:
         return (self.ledger.add_fact(r) if r.status == "found" else None), r
 
     def _fact(self, a: dict[str, Any]) -> str:
-        ref, r = self._lookup(a["entity"], a["concept"], a["period"], a.get("span"))
-        if ref is None:
-            return f"Not found: {r.reason}. Try search_filings."
-        return facts_text([ref], [])
+        lookups = a["lookups"]
+        if not 1 <= len(lookups) <= MAX_LOOKUPS:
+            raise ToolArgError(f"give 1 to {MAX_LOOKUPS} lookups")
+        found: list[FactRef] = []
+        missing: list[str] = []
+        for x in lookups:
+            label = f"{x['entity']} {x['concept']} {x['period']}"
+            try:
+                ref, r = self._lookup(x["entity"], x["concept"], x["period"], x.get("span"))
+            except ToolArgError as e:
+                missing.append(f"{label}: {e}")
+                continue
+            if ref is None:
+                missing.append(f"{label}: not found ({r.reason})")
+            else:
+                found.append(ref)
+        out = facts_text(found, []) if found else ""
+        if missing:
+            out += "\nNot found (try search_filings):\n" + "\n".join(f"- {m}" for m in missing)
+        return out.strip()
 
     def _compare(self, a: dict[str, Any]) -> str:
         refs = []
@@ -350,11 +383,14 @@ def run_chat(
     def ask_model(state: ChatState) -> ChatState:
         nonlocal loop_tokens
         why = cap(state)
+        msgs = state["messages"]
+        if why is not None and not isinstance(msgs[-1], str):
+            msgs = [*msgs, NO_CALLS_LEFT]  # appended, never edited out: history stays append-only
         with trace.span("generate", as_type="generation", model=model) as sp:
             turn = llm.converse(
                 model=model,
                 system=system,
-                messages=state["messages"],
+                messages=msgs,
                 tools=specs,
                 allow_tools=why is None,
                 max_tokens=max_tokens,
@@ -364,7 +400,7 @@ def run_chat(
         meter.add("generate", turn.usage)
         loop_tokens += turn.usage.total_tokens
         out: ChatState = {
-            "messages": [*state["messages"], turn],
+            "messages": [*msgs, turn],
             "steps": [*state["steps"], "model"],
             "answer": None,
         }
@@ -402,6 +438,13 @@ def run_chat(
             v = verify(state["answer"], box.ledger.evidence, meter)
             sp.update(output={"core_failed": v.core_failed, "claims": len(v.claims)})
         steps = [*state["steps"], "verify"]
+        if not v.claims:  # nothing in it could be checked: not an answer
+            return {
+                "outcome": "abstained",
+                "stop_reason": "no_claims",
+                "verified": v,
+                "steps": steps,
+            }
         if not v.core_failed:
             warned = any(c.warning for c in v.claims)
             return {
