@@ -31,6 +31,11 @@ ALLOWED_HOSTS = frozenset(
         "www.sec.gov",
         "data.sec.gov",
         "efis.fma.csc.gov.on.ca",  # Ontario FIR open data (ADR 0064)
+        # stage-7 municipal statements and budget books (ADR 0064)
+        "www.burlington.ca",
+        "www.oakville.ca",
+        "www.stcatharines.ca",
+        "niagarafalls.ca",
     }
 )
 

@@ -16,3 +16,6 @@ Option 1: `source='fir'`, `unit='CAD'`, `form='FIR'`, `fy`=year, `fp='FY'`, `per
 
 ## Consequences
 - No schema change; the unique key (entity, concept, period, unit, accession_no) makes reloads idempotent.
+
+## Note (2026-12-20, implementation)
+`documents` has no `form` column; the municipal document kind is stored in the existing `documents.doc_type` (`FS` / `BUDGET`), the column that already holds `10-K` / `10-Q`. Same intent, no schema change.
