@@ -25,6 +25,7 @@ Sampling is deterministic (seed) and balanced per municipality.
 from __future__ import annotations
 
 import argparse
+import csv
 import json
 import random
 import re
@@ -46,6 +47,7 @@ from tieout.facts.tools import calculator, get_fact
 MUNI_DIR = EVALS_DIR / "municipal"
 NUMERIC_FILE = MUNI_DIR / "numeric.jsonl"
 NARRATIVE_FILE = MUNI_DIR / "narrative.jsonl"  # drafts by Claude, approved by the user (ADR 0063)
+NARRATIVE_SHEET = MUNI_DIR / "narrative_sheet.csv"  # the drafts, reviewed on /label
 SPLIT_FILE = MUNI_DIR / "split.json"
 SEED = 20261220
 PER_MUNICIPALITY = {"value": 8, "yoy": 4, "ratio": 3}  # 15 x 4 = 60 (ADR 0066)
@@ -440,6 +442,50 @@ def load_questions() -> list[Question]:
     return sorted(out, key=lambda q: q.id)
 
 
+def narrative_from_sheet(rows: list[dict[str, str]]) -> list[dict[str, Any]]:
+    """Reviewed sheet rows -> narrative items. Sheet pages are 1-based PDF pages (what the
+    reviewer sees); evidence pages are 0-based like FinanceBench's. An 'edit' keeps the
+    draft for any field left blank. Rejected and unreviewed rows are left out."""
+    out = []
+    for r in rows:
+        d = r["decision"].strip()
+        if d not in ("approve", "edit"):
+            continue
+        page = int(r["page_final"] or r["pdf_page"])
+        ev = [[r["doc_title"], page - 1]]
+        for ref in filter(None, r.get("more_pages", "").split(";")):
+            doc, _, pg = ref.strip().rpartition(":")
+            ev.append([doc, int(pg) - 1])
+        out.append(
+            {
+                "id": r["id"],
+                "entity": r["entity"],
+                "source": r["source"],
+                "question": r["question_final"] or r["question"],
+                "answer": r["answer_final"] or r["draft_answer"],
+                "evidence": ev,
+                "status": "approved",
+                "review": "edited" if d == "edit" else "approved as drafted",
+                "note": r["note"],
+            }
+        )
+    return out
+
+
+def write_narrative() -> int:
+    """Freeze the reviewed sheet into narrative.jsonl; refuses while rows are unreviewed
+    and once written (the split depends on it)."""
+    rows = list(csv.DictReader(NARRATIVE_SHEET.open(newline="")))
+    open_ = [r["id"] for r in rows if r["decision"].strip() not in ("approve", "edit", "reject")]
+    if open_:
+        raise SystemExit(f"{len(open_)} rows not reviewed yet, e.g. {open_[:3]}")
+    if NARRATIVE_FILE.exists():
+        raise SystemExit(f"{NARRATIVE_FILE} exists; the narrative set is fixed once written")
+    items = narrative_from_sheet(rows)
+    NARRATIVE_FILE.write_text("".join(json.dumps(i, sort_keys=True) + "\n" for i in items))
+    return len(items)
+
+
 def make_split(questions: list[Question], seed: int = SEED) -> dict[str, list[str]]:
     """50/50, stratified by question type x municipality (ADR 0066)."""
     strata: dict[tuple[str, str], list[str]] = defaultdict(list)
@@ -465,15 +511,24 @@ def write_split() -> str:
 
     if SPLIT_FILE.exists():
         raise SystemExit(f"{SPLIT_FILE} exists; the municipal split is locked.")
+    if not NARRATIVE_FILE.exists():
+        raise SystemExit("write the reviewed narrative set first (narrative --write)")
     SPLIT_FILE.write_bytes(split_bytes(make_split(load_questions())))
     return file_sha256(SPLIT_FILE)
 
 
 def main(argv: list[str] | None = None) -> None:
-    ap = argparse.ArgumentParser(description="Generate the municipal numeric questions from FIR.")
-    ap.add_argument("cmd", choices=["numeric", "split", "tieout"])
-    ap.add_argument("--write", action="store_true", help="write evals/municipal/numeric.jsonl")
+    ap = argparse.ArgumentParser(description="Build the municipal eval set (ADR 0066).")
+    ap.add_argument("cmd", choices=["numeric", "narrative", "split", "tieout"])
+    ap.add_argument("--write", action="store_true", help="write numeric.jsonl / narrative.jsonl")
     a = ap.parse_args(argv)
+    if a.cmd == "narrative":
+        rows = list(csv.DictReader(NARRATIVE_SHEET.open(newline="")))
+        done = sum(r["decision"].strip() in ("approve", "edit", "reject") for r in rows)
+        print(f"{done}/{len(rows)} reviewed; {len(narrative_from_sheet(rows))} kept so far")
+        if a.write:
+            print(f"wrote {write_narrative()} narrative questions to {NARRATIVE_FILE}")
+        return
     if a.cmd == "split":
         print(f"split sha256 {write_split()}")
         return

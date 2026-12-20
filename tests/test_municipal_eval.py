@@ -149,3 +149,37 @@ def test_question_wording() -> None:
     assert value_question("City of St. Catharines", "LongTermDebt", 2024).endswith(
         "what was the City of St. Catharines' long-term debt as at December 31, 2024?"
     )
+
+
+def test_narrative_from_sheet() -> None:
+    from tieout.evals.municipal import narrative_from_sheet
+
+    base = {
+        "id": "n1",
+        "entity": "Town of Oakville",
+        "doc_title": "OAKVILLE_2024_FS",
+        "pdf_page": "32",
+        "more_pages": "OAKVILLE_2024_BUDGET:14",
+        "source": "FS",
+        "question": "Q draft",
+        "draft_answer": "A draft",
+        "question_final": "",
+        "answer_final": "",
+        "page_final": "",
+        "note": "",
+    }
+    rows = [
+        base | {"decision": "approve"},
+        base | {"id": "n2", "decision": "edit", "answer_final": "A fixed", "page_final": "33"},
+        base | {"id": "n3", "decision": "reject"},
+        base | {"id": "n4", "decision": ""},
+    ]
+    a, b = narrative_from_sheet(rows)
+    # 1-based sheet pages become 0-based evidence pages, like FinanceBench's
+    assert a["evidence"] == [["OAKVILLE_2024_FS", 31], ["OAKVILLE_2024_BUDGET", 13]]
+    assert (a["question"], a["answer"], a["review"]) == (
+        "Q draft",
+        "A draft",
+        "approved as drafted",
+    )
+    assert (b["question"], b["answer"], b["evidence"][0][1]) == ("Q draft", "A fixed", 32)

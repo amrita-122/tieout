@@ -12,7 +12,6 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from tieout.api import labels as L
-from tieout.config import EVALS_DIR
 from tieout.evals.change_score import checked_value
 
 
@@ -21,7 +20,7 @@ def client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> TestClient:
     sheets = {}
     for k, p in L.SHEETS.items():
         sheets[k] = tmp_path / p.name
-        shutil.copy(EVALS_DIR / "changes" / p.name, sheets[k])
+        shutil.copy(p, sheets[k])
     monkeypatch.setattr(L, "SHEETS", sheets)
     for k in sheets:  # start from blank labels, whatever the real sheets hold
         cols, rows = L._read(k)
@@ -82,3 +81,19 @@ def test_risk_done_rule(client: TestClient) -> None:
     assert r["_done"] == "True"
     r = client.put(f"/label/risk/{i}", json={"values": {"gold_partner": "none"}}).json()
     assert r["_done"] == "True"  # not the same risk: no change label needed
+
+
+def test_narrative_sheet_rules(client: TestClient) -> None:
+    assert L.valid("narrative", "decision", " Approve ") == "approve"
+    assert L.valid("narrative", "page_final", "12") == "12"
+    for field, bad in (("decision", "maybe"), ("page_final", "0"), ("page_final", "p3")):
+        with pytest.raises(ValueError):
+            L.valid("narrative", field, bad)
+    r = client.put("/label/narrative/0", json={"values": {"decision": "edit"}})
+    assert r.status_code == 200 and r.json()["_done"] == "False"  # an edit must change something
+    r = client.put("/label/narrative/0", json={"values": {"answer_final": "A better answer."}})
+    assert r.json()["_done"] == "True"
+    r = client.put("/label/narrative/1", json={"values": {"decision": "reject"}})
+    assert r.json()["_done"] == "True"
+    r = client.put("/label/narrative/1", json={"values": {"question": "rewritten"}})
+    assert r.status_code == 422  # drafts themselves are not editable

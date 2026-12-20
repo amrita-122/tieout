@@ -1,4 +1,5 @@
-"""Local labelling page for the stage-4 change eval sheets (ADRs 0010, 0035).
+"""Local labelling page for the eval sheets: the stage-4 change sheets (ADRs 0010, 0035)
+and the stage-7 municipal narrative questions (ADR 0063: Claude drafts, the user reviews).
 
 Off unless LABEL_UI=true. It is mounted only in a local `uvicorn` run, never in the
 Docker or deployed app, because it writes files in the repo. It reads and writes the
@@ -25,15 +26,18 @@ from sqlalchemy import select
 from tieout.config import EVALS_DIR
 from tieout.db import DocumentRow, PageRow
 
-Sheet = Literal["numeric", "risk"]
+Sheet = Literal["numeric", "risk", "narrative"]
 SHEETS: dict[str, Path] = {
     "numeric": EVALS_DIR / "changes" / "numeric_sheet.csv",
     "risk": EVALS_DIR / "changes" / "risk_sheet.csv",
+    "narrative": EVALS_DIR / "municipal" / "narrative_sheet.csv",
 }
 EDITABLE: dict[str, tuple[str, ...]] = {
     "numeric": ("check_new_current", "check_new_prior", "check_old_current", "note"),
     "risk": ("gold_partner", "gold_change"),
+    "narrative": ("decision", "question_final", "answer_final", "page_final", "note"),
 }
+DECISIONS = ("approve", "edit", "reject")
 _PARTNER = re.compile(r"^(ok|none|old:\d+|new:\d+)$")
 _lock = threading.Lock()
 
@@ -66,6 +70,18 @@ def valid(sheet: str, field: str, value: str) -> str:
         if len(v) > 500:
             raise ValueError("note longer than 500 characters")
         return v
+    if sheet == "narrative":
+        if field == "decision":
+            if v.lower() not in DECISIONS:
+                raise ValueError("use approve, edit or reject")
+            return v.lower()
+        if field == "page_final":
+            if not v.isdigit() or int(v) < 1:
+                raise ValueError("a PDF page number (1-based)")
+            return v
+        if len(v) > 1500:
+            raise ValueError("longer than 1500 characters")
+        return v
     if sheet == "numeric":
         if v.lower() in ("ok", "na"):
             return v.lower()
@@ -84,6 +100,11 @@ def valid(sheet: str, field: str, value: str) -> str:
 
 
 def done(sheet: str, row: dict[str, str]) -> bool:
+    if sheet == "narrative":
+        d = row["decision"].strip()
+        if d == "edit":  # an edit needs at least one changed field
+            return any(row[c].strip() for c in ("question_final", "answer_final", "page_final"))
+        return d in ("approve", "reject")
     if sheet == "numeric":
         return all(row[c].strip() for c in EDITABLE["numeric"][:3])
     g = row["gold_partner"].strip()
