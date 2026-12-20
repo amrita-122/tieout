@@ -138,6 +138,24 @@ def _number_in_text(w: Written, text: str) -> bool:
     return False
 
 
+def _calc_input(w: Written, refs: list[str], ev: Evidence) -> str | None:
+    """A cited calculation whose inputs include this number. An operand is not the result:
+    "from $1,874M to $1,093M, a decrease of $781M [K1]" must not turn 1,093 into 781. The
+    inputs themselves came from facts or were checked against an excerpt when K was made."""
+    for i in refs:
+        k = ev.calcs.get(i)
+        if k is None:
+            continue
+        lhs = k.formula.rsplit(" = ", 1)[0]
+        loose = significant_digits(w) >= 3
+        if any(
+            matches(w, x.value, allow_unit_scales=loose)
+            for x in parse_numbers(lhs, skip_years=False)
+        ):
+            return i
+    return None
+
+
 def _correction_target(
     w: Written, ref_vals: list[tuple[str, Decimal]]
 ) -> tuple[str, Decimal] | None:
@@ -205,6 +223,12 @@ def check_numeric(
             statuses.append("verified")
             checked.append(c_hit)
             notes.append(f"{w.text} matches excerpt {c_hit}")
+            continue
+        k_in = _calc_input(w, refs, ev)
+        if k_in is not None:
+            statuses.append("verified")
+            checked.append(k_in)
+            notes.append(f"{w.text} is an input of {k_in}")
             continue
         target = _correction_target(w, ref_vals)
         if target is not None:

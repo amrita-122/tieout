@@ -151,7 +151,9 @@ def tool_specs() -> list[ToolSpec]:
             "Evaluate arithmetic over named inputs: + - * / parentheses, abs, min, max, avg, "
             "round. Every input names its source: an F# or K# id (its exact value is used), or "
             "a C# id plus the number exactly as printed in that excerpt and the table's unit. "
-            "Only constants such as 2, 100 or 365 may appear in the expression. Returns [K#].",
+            "The expression uses input names only, never the numbers themselves: write "
+            "'(a + b) - c', not '(969 + 160) - 978'. Only constants such as 2, 100 or 365 may "
+            "appear in it. Returns [K#].",
             _obj(
                 {
                     "expression": {
