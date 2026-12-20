@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { api, type PageRef } from "../api";
-import { askStream, citedIds, questionForChange, scoped, type AskAnswer } from "../ask";
+import { askStream, citedIds, questionForChange, scoped, type AskAnswer, type AskMode } from "../ask";
 import { Claims } from "../components/Claims";
 import { Explained } from "../components/Explained";
 import { Facts } from "../components/Facts";
@@ -15,6 +15,18 @@ const STAGE: Record<string, string> = {
   retrieve: "Searching the filings",
   generate: "Drafting",
   verify: "Verifying every number and claim",
+};
+
+/** Measured on the locked test split (evals/ABLATION.md, runs 65 and 91). */
+const MODES: Record<AskMode, { label: string; note: string }> = {
+  plain: {
+    label: "Pipeline",
+    note: "Fixed steps: plan, look up, search, draft, verify. Test: 73% correct, about 23 s at worst.",
+  },
+  agent: {
+    label: "Agent",
+    note: "Chooses its own lookups (up to 6). Test: 75% correct, the same within noise; about 25% more cost and 27 s at worst.",
+  },
 };
 
 function badge(a: AskAnswer): { cls: string; mark: string; label: string } {
@@ -35,6 +47,7 @@ export function Chat() {
   const change = useAsync(() => (changeId ? api.evidence(changeId) : Promise.resolve(null)), [changeId]);
   const [question, setQuestion] = useState("");
   const [company, setCompany] = useState("");
+  const [mode, setMode] = useState<AskMode>("plain");
   const [asked, setAsked] = useState<string | null>(null);
   const [stage, setStage] = useState<string | null>(null);
   const [answer, setAnswer] = useState<AskAnswer | null>(null);
@@ -64,7 +77,7 @@ export function Chat() {
     setActive(null);
     setStage("guard");
     try {
-      setAnswer(await askStream(q, setStage, ctl.signal));
+      setAnswer(await askStream(q, setStage, ctl.signal, mode));
     } catch (err) {
       if (!ctl.signal.aborted) setError((err as Error).message);
     } finally {
@@ -118,6 +131,22 @@ export function Chat() {
               ))}
             </select>
           </label>
+          <fieldset className="mode">
+            <legend className="sr-only">Answer with</legend>
+            {(Object.keys(MODES) as AskMode[]).map((m) => (
+              <label key={m} title={MODES[m].note}>
+                <input
+                  type="radio"
+                  name="mode"
+                  value={m}
+                  checked={mode === m}
+                  disabled={stage !== null}
+                  onChange={() => setMode(m)}
+                />{" "}
+                {MODES[m].label}
+              </label>
+            ))}
+          </fieldset>
           <button type="submit" disabled={!question.trim() || stage !== null}>
             Ask
           </button>
@@ -126,10 +155,13 @@ export function Chat() {
           </span>
         </div>
       </form>
+      <p className="muted mode-note">{MODES[mode].note}</p>
       {error && <p className="error">{error}</p>}
       {answer && b && (
         <>
-          <h2>{asked}</h2>
+          <h2>
+            {asked} <span className="muted mode-tag">· {MODES[answer.mode ?? "plain"].label.toLowerCase()}</span>
+          </h2>
           <div className="explain">
             <p>
               <span className={`badge badge-${b.cls}`}>{b.mark}</span> <span className="muted">{b.label}</span>

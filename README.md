@@ -8,7 +8,7 @@
 
 The core rule: **code computes and verifies numbers, retrieval finds and explains evidence, and the LLM never does arithmetic.** Every technique sits behind a config toggle and is measured as its own row in an ablation table, run on a locked test split.
 
-> **Status: work in progress** (stages 1–3 of 8 done; stage 4 next). This README describes what is built today and marks what is still planned. The full design is in [docs/BRIEF.md](docs/BRIEF.md). Live progress and the session log are in [docs/TASKS.md](docs/TASKS.md).
+> **Status: work in progress** (stages 1–3, 5 and 6 of 8 done; stage 4 waits on risk-factor labels; stage 7 next). This README describes what is built today and marks what is still planned. The full design is in [docs/BRIEF.md](docs/BRIEF.md). Live progress and the session log are in [docs/TASKS.md](docs/TASKS.md).
 
 ---
 
@@ -347,7 +347,7 @@ Planned: `changes/`, `agents/`, `api/`, `mcp/`, `web/` (React + TypeScript) and 
 | 3 | Facts + verifier | ✅ done (re-run on the final retrieval stack) |
 | 4 | Change report + investigator agent + evidence UI | 🟡 built; change-detection precision/recall waits on hand labels |
 | 5 | Production layer: EDGAR polling, ACL, red team, cache, Langfuse, CI | ✅ done (paid CI eval gate deferred) |
-| 6 | Chat tab + chat agent + MCP server | 🟡 built; the chat agent is not measured yet |
+| 6 | Chat tab + chat agent + MCP server | ✅ done |
 | 7 | Municipal stage (Ontario FIR) | ⏳ |
 | 8 | Deploy (Render, then AWS) | ⏳ |
 

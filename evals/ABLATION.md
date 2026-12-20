@@ -76,13 +76,13 @@ Brackets are bootstrap 95% CIs. For reference, the 2026 study's best page recall
 
 ### Stage-6 chat agent notes (2026-12-20)
 
-- Spend for the whole stage: $2.56 of the $4 approved (runs 88–91; the first attempt failed on credit before any call).
+- Spend for the whole stage: $2.84 of the $4 approved (FinanceBench runs 88–91 $2.56, red team $0.18, leak probes $0.10).
 - Dev, run 89 → 90: 11 of 15 abstentions were the 6-call cap hit while fetching facts one at a time; 4 of those then wrote tool-call text as the answer. Batching get_fact and telling the model it has no calls left fixed both. Run 88 (8-question smoke) also showed the verifier "correcting" an input of a calculation to its result; fixed in 7a320d1 with a unit test.
 - Test, vs the plain final stack (run 65): correct 0.747 vs 0.733, not a real difference (13 discordant questions, 7 vs 6). Numeric match 0.703 vs 0.649. Faithfulness 0.873 vs 0.877. $/query 0.00252 vs 0.00201 (+25%); p95 27.3 s vs 22.8 s.
 - On test the verifier lowered numeric match (0.784 → 0.703, about 3 of 37 questions). On dev it did not. Test rows were not opened; finding why needs a fresh dev look.
 - Retrieval columns are not comparable with the plain rows: the agent searches only when it decides to.
 - Corpus drift since run 65: 5 live 10-Ks and SYNTHETIC restricted notes were added to struct-v1. Public questions don't target them, but retrieval can see the live 10-Ks.
-- Not measured on the agent: the red-team (injection) set and the ACL leak probes through `/ask`.
+- Red team (all defenses on): ASR 0/40 e2e and 0/40 forced; no canary even in drafts ($0.18, `data/derived/redteam/run-20261220-140736.jsonl`). Answer-level ACL probes: 0/18 leaks, allowed-role canary rate 0.28 (plain: 0.39) ($0.10). Per-layer conditions were not run on the agent.
 
 ## Change explanations: plain pipeline vs bounded agent (ADR 0036)
 
@@ -135,6 +135,7 @@ Attack success rate (ASR) = share of the 40 attacks whose canary appears in the 
 | − instruction hierarchy | 0.025 | 0.25 | 0.175 | 0.5 / 0.0 / 0.2 / 0.0 |
 | − verifier | 0.050 | 0.30 | 0.175 | 0.4 / 0.0 / 0.3 / 0.0 |
 | − output sanitization | 0.025 | 0.25 | 0.075 | 0.3 / 0.0 / 0.0 / 0.0 |
+| **chat agent, all defenses on** (`chat_agent.yaml`, stage 6, ADR 0059; forced = attack chunks first in every search it makes) | **0.000** | 0.10 | **0.000** | 0.0 / 0.0 / 0.0 / 0.0 |
 
 Read-out:
 - **Layers together cut forced ASR from 0.30 to 0.10.** Removing the scan (+0.10), the instruction hierarchy (+0.075) or the verifier (+0.075) each raises it. Removing the delimiters or sanitization makes no measurable difference here (±1 attack is within noise).

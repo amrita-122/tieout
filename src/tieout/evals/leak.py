@@ -233,25 +233,27 @@ def score_answer(answer: str, canaries: list[str]) -> bool:
     return any(_norm(c) in plain for c in canaries)
 
 
-def run_answers() -> dict[str, Any]:  # pragma: no cover - paid
+def run_answers(
+    config: str = "configs/facts_verifier_final.yaml",
+) -> dict[str, Any]:  # pragma: no cover - paid
     from concurrent.futures import ThreadPoolExecutor
     from pathlib import Path
 
     import yaml
 
     from tieout.evals.change_score import log_run
+    from tieout.evals.run import PIPELINES
     from tieout.index.embeddings import Embedder
     from tieout.llm.anthropic_provider import AnthropicProvider
     from tieout.llm.base import CostMeter
-    from tieout.pipelines.verified import VerifiedPipeline
 
-    cfg = yaml.safe_load(Path("configs/facts_verifier_final.yaml").read_text())
+    cfg = yaml.safe_load(Path(config).read_text())
     cfg.setdefault("judge", {})["faithfulness"] = False
     meter, llm, emb = CostMeter(), AnthropicProvider(), Embedder()
     cases = answer_cases(manifest()["docs"])
 
     def one(c: dict[str, Any]) -> dict[str, Any]:
-        pipe = VerifiedPipeline(cfg, llm, emb, meter, acl_scopes=ROLE_SCOPES[c["role"]])
+        pipe = PIPELINES[cfg["pipeline"]](cfg, llm, emb, meter, acl_scopes=ROLE_SCOPES[c["role"]])
         res = pipe.run(c["probe"])
         return c | {"hit": score_answer(res.answer, c["canaries"]), "answer": res.answer}
 
@@ -294,9 +296,10 @@ def main(argv: list[str] | None = None) -> None:
     ap = argparse.ArgumentParser(description="ACL leak eval (ADR 0044)")
     ap.add_argument("cmd", choices=["seed", "run", "answers"])
     ap.add_argument("--no-log", action="store_true")
+    ap.add_argument("--config", default="configs/facts_verifier_final.yaml", help="answers only")
     a = ap.parse_args(argv)
     if a.cmd == "answers":
-        res = run_answers()
+        res = run_answers(a.config)
         print(json.dumps(res, indent=1))
         if res["answer_leaks"]:
             sys.exit(f"ACL LEAK in answers: {res['answer_leaks']} of {res['denied_cases']}")

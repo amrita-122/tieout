@@ -5,11 +5,6 @@ Format: the problem, the options, Claude's recommendation, the stage where it bl
 
 ## Open
 
-- **#45. Should the chat tab use the agent? (stage 6)** Locked test, run 91 vs run 65 (plain final stack): correct 0.747 vs 0.733 (7 questions fixed, 6 broken: no real difference), numeric match 0.703 vs 0.649, faithfulness 0.873 vs 0.877, $0.00252 vs $0.00201 per query (+25%), p95 27.3 s vs 22.8 s. The agent has not been through the red-team set or the `/ask` leak probes. BRIEF says an agent ships only if it beats the plain pipeline enough to justify its cost.
-  - *Option A (recommended):* keep the plain pipeline behind `/ask` and the chat tab. The agent stays as a config and an ablation row; MCP is unaffected.
-  - *Option B:* switch `ask_config` to the agent after running the red-team set on it (≈ $0.30, needs your OK).
-  - *Option C:* a per-request toggle in the chat tab, with both shown in the demo (also needs the red-team run first).
-
 - **#40. CI eval gate (stage 5; "CI fails on regression").** `.github/workflows/ci.yml` runs lint, types, migrations, all tests (incl. the ACL leak tests) and the web checks, with no secrets. A dev-subset eval gate needs ANTHROPIC_API_KEY and OPENAI_API_KEY as GitHub repo secrets. It would cost ≈ $0.01–0.03 per CI run, for retrieval-only page R@5 on a fixed 15-question dev subset plus the guardrail rules. It also needs a CI database with the corpus. Options:
   - A. Retrieval-only gate on a small fixture index built in CI (≈ $0.01/run for query embeddings; OpenAI secret only).
   - B. Gate against a hosted DB snapshot (needs a paid resource).
@@ -45,6 +40,7 @@ Not decided; parked by the user on 2026-12-15. Each needs the user's approval (a
 
 ## Resolved
 
+- **#45 Chat: pipeline or agent** → both, chosen per request (default pipeline), after the red-team and leak probes on the agent (0/40, 0/40, 0/18). Decided 2026-12-20, [ADR 0059](decisions/0059-chat-mode-toggle.md).
 - **#41 MCP setup** → stdio, local only; add the `mcp` dependency. Decided 2026-12-19, [ADR 0055](decisions/0055-mcp-stdio-local.md).
 - **#42 MCP keys** → SHA-256 hashes → role in `.env`. Decided 2026-12-19, [ADR 0056](decisions/0056-mcp-keys-in-env.md).
 - **#43 Chat turns** → single-turn, pre-filled from a change. Decided 2026-12-19, [ADR 0057](decisions/0057-single-turn-chat.md).

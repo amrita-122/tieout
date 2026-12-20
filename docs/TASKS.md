@@ -4,7 +4,7 @@ Live build plan. Stage order follows [ADR 0008](decisions/0008-stage-order-repor
 
 Each task is ticked only when its check passes. Anything that hits the decision gate in CLAUDE.md goes to OPEN_QUESTIONS first.
 
-**Current stage:** 6 (chat tab, chat agent, MCP server). Stages 1–3 and 5 are done; stage 4 is open only for the risk-factor scores (ADR 0054).
+**Current stage:** 6 done; stage 7 (Ontario FIR) not started. Stages 1–3, 5 and 6 are done; stage 4 is open only for the risk-factor scores (ADR 0054).
 
 ## Stage 1 — Eval harness + naive baseline
 Status: **done** (2026-12-07). Row 1 is in `evals/ABLATION.md`.
@@ -208,23 +208,24 @@ Status: done 2026-12-19, except the paid CI eval gate (OPEN_QUESTIONS #40, optio
 **Done when:** a real new filing flows in automatically, the leak rate is 0, injection metrics are reported, and CI fails on regression.
 
 ## Stage 6 — Chat tab + chat agent + MCP server
-Status: **in progress**. Branch `stage-6-chat-mcp`, cut from `stage-5-production` (ADR 0054). Decisions: ADRs 0055–0058.
+Status: **done** (2026-12-20). Branch `stage-6-chat-mcp`, cut from `stage-5-production` (ADR 0054). Decisions: ADRs 0055–0059.
 
-- [x] Chat LangGraph agent (`agents/chat.py`, `pipelines/chat.py`, `configs/chat_agent.yaml`; tested with a scripted model, **no real model run yet**):
+- [x] Chat LangGraph agent (`agents/chat.py`, `pipelines/chat.py`, `configs/chat_agent.yaml`; runs 88–91):
   - [x] tools: search_filings, get_fact, compare_periods, calculator (calculator inputs must name a source; a number from an excerpt must be printed there)
   - [x] caps: 6 tool calls, 80k tokens, $0.05, 90 s; at a cap the tools are taken away and the answer is still verified
   - [x] output always passes the verifier (1 re-answer after a failed core claim, then abstain)
 - [x] Argument validation (`agents/tools.py`: entity on the watchlist, period exists, concept known); ACL injected by the server (no tool takes a scope).
-- [x] POST /ask, streamed: {answer, claims[], citations[], facts[], calculations[], abstained}. `ask_config` selects the pipeline; it stays on the plain stack until the agent is measured.
-- [x] Scoped chat UI (`/chat`), open-from-change with the question pre-filled, number badges, citation → highlighted page. Checked in headless Chromium with stored answers.
-- [ ] MCP server (`mcp/server.py`, ADR 0055/0056):
+- [x] POST /ask, streamed: {answer, claims[], citations[], facts[], calculations[], abstained, mode}. `mode` = plain (default) or agent (ADR 0059).
+- [x] Scoped chat UI (`/chat`), open-from-change with the question pre-filled, number badges, citation → highlighted page, Pipeline / Agent switch. Checked in headless Chromium with stored answers.
+- [x] MCP server (`mcp/server.py`, ADR 0055/0056):
   - [x] tools: search_filings, get_fact, get_changes, get_evidence
   - [x] API key → role → ACL scope (`mcp/keys.py`; no key → refuses to start)
   - [x] called over real stdio with the SDK client
-  - [ ] used from Claude Desktop (user)
-- [x] End-to-end chat correctness on FinanceBench (ADR 0058): dev 0.693 → 0.787 (runs 89, 90); **test 0.747 vs 0.733 for the plain stack (run 91 vs 65), not significant**; $2.56 spent.
+  - [x] used from Claude Desktop (user, 2026-12-20: "what changed in Corning's latest 10-K")
+- [x] End-to-end chat correctness on FinanceBench (ADR 0058): dev 0.693 → 0.787 (runs 89, 90); **test 0.747 vs 0.733 for the plain stack (run 91 vs 65), not significant**.
+- [x] Agent through the red-team set (all on: 0/40 e2e, 0/40 forced) and answer-level ACL probes (0/18).
 
-**Done when:** chat correctness is reported on test, and the MCP tools are usable from Claude Desktop.
+**Done when:** chat correctness is reported on test, and the MCP tools are usable from Claude Desktop. ✅ both (run 91; user confirmed Claude Desktop).
 
 ## Stage 7 — Municipal stage (Ontario FIR)
 Status: not started
@@ -267,6 +268,7 @@ Status: not started
 
 ## Session log
 <!-- newest first: YYYY-MM-DD — what was done — result/metric -->
+- 2026-12-20 — #45 answered: offer both (ADR 0059). Red-team harness and `leak answers` take `--config`; the agent puts forced attack chunks first in every search. Agent: red team all-on 0/40 e2e, 0/40 forced (plain 0.05 / 0.10); ACL answer probes 0/18. `/ask` gained `mode` (plain default / agent), echoed in the answer and the log; chat tab switch with each mode's test result. MCP confirmed working from Claude Desktop by the user. Stage spend $2.84 of $4.
 - 2026-12-20 — Chat agent measured. Smoke (88) → verifier fix for calculation inputs; dev 89: 0.693 correct, 20% abstain (cap hit fetching facts one by one) → batched get_fact, explicit no-calls-left turn, empty answers abstain; dev 90: 0.787, numeric 0.962; test 91: correct 0.747 [0.64, 0.84] vs 0.733 (run 65), McNemar p = 1.0, numeric 0.703 vs 0.649, faithfulness 0.873 vs 0.877, $0.00252 vs $0.00201/query, p95 27.3 vs 22.8 s. Verifier lowered test numeric match 0.784 → 0.703 (dev: no change). $2.56 of $4 spent. `ask_config` unchanged pending the user's decision.
 - 2026-12-19 — Stage 6 build. #41–#44 answered (ADRs 0055–0058). Chat agent: `LLMProvider` gained a tool-use call (`converse`; strict schemas, thinking blocks replayed unchanged, prompt caching), shared validated `FilingTools` + evidence ledger, LangGraph loop with caps; the router still runs first for its advice / out-of-scope routes. MCP server over stdio (SDK 2.4, `MCPServer`), all four tools called through a real stdio client on the corpus. Chat tab with pre-filled questions from a change line. Also: cache key now includes the config name (switching `ask_config` never serves the other pipeline's answers; old entries miss once); the request token budget counts cached tokens. UI shows "[F1, F2]" as two chips and drops `**`; "Eps diluted" label fixed. First paid smoke run failed on its first call: Anthropic credit balance too low, $0 spent. Not measured yet: agent quality, cost, latency, and injection resistance (the red-team set was run on the plain stack only).
 - 2026-12-19 — Stage 6 prep: branch `stage-6-chat-mcp` cut from stage-5-production. Surveyed the reusable parts (agents/loop.py, facts/tools.py get_fact + calculator, /ask + guards, roles). Stage-6 decisions written as OPEN_QUESTIONS #41 (MCP transport + `mcp` dependency), #42 (MCP key → role storage), #43 (single- vs multi-turn chat), #44 (eval spend ≈ $3–4). The user will answer them in a new session. Risk-factor labels in progress (user, via the labelling page).

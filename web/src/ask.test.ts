@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { citedIds, parseSse, questionForChange, scoped } from "./ask";
+import { askStream, citedIds, parseSse, questionForChange, scoped } from "./ask";
 
 const ev = (change_type: string, concept_or_item: string) =>
   ({
@@ -41,4 +41,18 @@ it("adds the chosen company only when the question does not name it", () => {
 
 it("lists cited ids", () => {
   expect([...citedIds("**Up** [F1, F3], 5% [K2] [C10] [x]")]).toEqual(["F1", "F3", "K2", "C10"]);
+});
+
+describe("askStream", () => {
+  it("sends the chosen mode", async () => {
+    let sent = "";
+    globalThis.fetch = (async (_u: string, init: RequestInit) => {
+      sent = String(init.body);
+      const body = new Blob(['event: answer\ndata: {"answer":"x","mode":"agent"}\n\n']).stream();
+      return new Response(body, { status: 200 });
+    }) as typeof fetch;
+    const a = await askStream("q", () => {}, undefined, "agent");
+    expect(JSON.parse(sent)).toEqual({ question: "q", mode: "agent" });
+    expect(a.mode).toBe("agent");
+  });
 });

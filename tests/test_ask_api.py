@@ -58,11 +58,15 @@ class FakeFactory:
         self.llm = FakeLLM()
         self.mode = "ok"
         self.calls: list[tuple[str, tuple[str, ...]]] = []
+        self.modes: list[str] = []
 
     def guard_model(self) -> str:
         return "m"
 
-    def pipeline(self, scopes: tuple[str, ...], meter: BudgetMeter) -> FakePipe:
+    def pipeline(
+        self, scopes: tuple[str, ...], meter: BudgetMeter, mode: str = "plain"
+    ) -> FakePipe:
+        self.modes.append(mode)
         return FakePipe(self, scopes, meter)
 
 
@@ -185,3 +189,12 @@ def test_streamed_ask_keeps_guards_and_limits(env: tuple[TestClient, FakeFactory
     f.mode = "advice_out"
     ev = _events(c.post("/ask", json={"question": "Revenue?"}, headers=SSE).text)
     assert ev[-2][1]["answer"] == REFUSAL and ev[-2][1]["guard"].startswith("output:")
+
+
+def test_mode_picks_the_pipeline_and_is_echoed(env: tuple[TestClient, FakeFactory]) -> None:
+    c, f = env
+    assert c.post("/ask", json={"question": "q"}).json()["mode"] == "plain"
+    assert c.post("/ask", json={"question": "q", "mode": "agent"}).json()["mode"] == "agent"
+    assert f.modes == ["plain", "agent"]
+    assert c.post("/ask", json={"question": "q", "mode": "anything"}).status_code == 422
+    assert f.modes == ["plain", "agent"]

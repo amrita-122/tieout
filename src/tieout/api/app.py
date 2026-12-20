@@ -21,7 +21,7 @@ from datetime import date
 from decimal import Decimal
 from pathlib import Path
 from queue import Queue
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 
 from fastapi import Depends, FastAPI, HTTPException, Request, Response
 from fastapi.responses import FileResponse, StreamingResponse
@@ -508,7 +508,8 @@ def page_image(page_id: int, s: DB, sc: Scopes) -> FileResponse:
 # guardrail (rules → Haiku, ADR 0046) · final verified stack behind the exact cache
 # (ADR 0031) with server-side output sanitization · per-request token budget · output
 # advice check. Streamed as progress events, then the verified answer (ADR 0052).
-# `ask_config` selects the pipeline: the plain verified stack or the chat agent (stage 6).
+# The request picks the mode (ADR 0059): "plain" runs `ask_config` (the verified stack),
+# "agent" runs `ask_agent_config` (the chat agent). Both share every guard above.
 
 BUDGET_MESSAGE = (
     "This question needed more work than one request allows, so no answer was produced. "
@@ -516,8 +517,12 @@ BUDGET_MESSAGE = (
 )
 
 
+AskMode = Literal["plain", "agent"]
+
+
 class AskIn(BaseModel):
     question: str
+    mode: AskMode = "plain"
 
 
 class AskOut(BaseModel):
@@ -531,6 +536,7 @@ class AskOut(BaseModel):
     cached: bool = False
     guard: str | None = None
     cost_usd: float = 0.0
+    mode: AskMode = "plain"
 
 
 class AskFactory:
@@ -554,7 +560,7 @@ class AskFactory:
         cfg = yaml.safe_load(Path(get_settings().ask_config).read_text())
         return str(cfg["generation"]["model"])
 
-    def pipeline(self, scopes: tuple[str, ...], meter: BudgetMeter) -> Any:
+    def pipeline(self, scopes: tuple[str, ...], meter: BudgetMeter, mode: AskMode = "plain") -> Any:
         import yaml
 
         from tieout.index.embeddings import Embedder
@@ -564,7 +570,8 @@ class AskFactory:
         from tieout.retrieval.cache import CachedPipeline
 
         st = get_settings()
-        cfg = yaml.safe_load(Path(st.ask_config).read_text())
+        path = st.ask_agent_config if mode == "agent" else st.ask_config
+        cfg = yaml.safe_load(Path(path).read_text())
         with session_factory()() as s:
             cfg["index_version"] = active_version(s)
         cfg["security"] = {**(cfg.get("security") or {}), "sanitize": True}
@@ -606,12 +613,12 @@ def ask(
     q = _precheck(body, request, role, limiter)  # 422 / 413 / 429 before any stream
     if "text/event-stream" in request.headers.get("accept", ""):
         return StreamingResponse(
-            _stream(q, sc, factory, role, request, t0),
+            _stream(q, body.mode, sc, factory, role, request, t0),
             media_type="text/event-stream",
             headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
         )
     try:
-        out = _answer(q, sc, factory)
+        out = _answer(q, body.mode, sc, factory)
     except Exception:
         _failed(t0)
         raise
@@ -624,14 +631,20 @@ def _sse(event: str, data: Any) -> str:
 
 
 def _stream(
-    q: str, sc: tuple[str, ...], factory: AskFactory, role: str, request: Request, t0: float
+    q: str,
+    mode: AskMode,
+    sc: tuple[str, ...],
+    factory: AskFactory,
+    role: str,
+    request: Request,
+    t0: float,
 ) -> Iterator[str]:
     events: Queue[tuple[str, Any] | None] = Queue()
 
     def work() -> None:
         tok = progress.listen(lambda stage: events.put(("progress", {"stage": stage})))
         try:
-            out = _answer(q, sc, factory)
+            out = _answer(q, mode, sc, factory)
             _finish(out, role, request, t0)
             events.put(("answer", out.model_dump()))
         except Exception:  # noqa: BLE001 - reported as an event; details stay in the log
@@ -675,6 +688,7 @@ def _finish(out: AskOut, role: str, request: Request, t0: float) -> None:
             "cached": out.cached,
             "cost_usd": out.cost_usd,
             "guard": out.guard,
+            "mode": out.mode,
             "request_id": getattr(request.state, "request_id", None),
         },
     )
@@ -715,7 +729,7 @@ def _with_pages(citations: list[dict[str, Any]], sc: tuple[str, ...]) -> list[di
     ]
 
 
-def _answer(q: str, sc: tuple[str, ...], factory: AskFactory) -> AskOut:
+def _answer(q: str, mode: AskMode, sc: tuple[str, ...], factory: AskFactory) -> AskOut:
     from tieout.guard.advice import check_input, check_output
     from tieout.pipelines.router import REFUSAL
 
@@ -731,14 +745,16 @@ def _answer(q: str, sc: tuple[str, ...], factory: AskFactory) -> AskOut:
                     refused=True,
                     guard=f"input:{g.by}:{g.rule or 'model'}",
                     cost_usd=round(meter.total_usd(), 6),
+                    mode=mode,
                 )
-        res = factory.pipeline(sc, meter).run(q)
+        res = factory.pipeline(sc, meter, mode).run(q)
     except BudgetExceeded:
         return AskOut(
             answer=BUDGET_MESSAGE,
             abstained=True,
             guard="budget",
             cost_usd=round(meter.total_usd(), 6),
+            mode=mode,
         )
     text, rule = check_output(res.answer)
     a: dict[str, Any] = res.info.get("answer") or {}
@@ -753,6 +769,7 @@ def _answer(q: str, sc: tuple[str, ...], factory: AskFactory) -> AskOut:
         cached=res.info.get("cache") == "hit",
         guard=f"output:{rule}" if rule else None,
         cost_usd=round(meter.total_usd(), 6),
+        mode=mode,
     )
 
 

@@ -32,7 +32,8 @@ class Settings(BaseSettings):
     session_secret: str | None = None
     cookie_secure: bool = False  # True behind HTTPS
     # POST /ask limits (BRIEF › Security; ADR 0046 guardrail)
-    ask_config: str = "configs/facts_verifier_final.yaml"
+    ask_config: str = "configs/facts_verifier_final.yaml"  # mode "plain" (the default)
+    ask_agent_config: str = "configs/chat_agent.yaml"  # mode "agent" (ADR 0059)
     ask_max_chars: int = 1000
     ask_rate_per_min: float = 10.0
     ask_burst: int = 5

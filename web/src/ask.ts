@@ -11,7 +11,10 @@ export interface AskCitation {
   page_id?: number;
 }
 
+export type AskMode = "plain" | "agent";
+
 export interface AskAnswer {
+  mode?: AskMode;
   answer: string;
   claims: Claim[];
   citations: AskCitation[];
@@ -49,11 +52,12 @@ export async function askStream(
   question: string,
   onStage: (stage: string) => void,
   signal?: AbortSignal,
+  mode: AskMode = "plain",
 ): Promise<AskAnswer> {
   const r = await fetch("/api/ask", {
     method: "POST",
     headers: { "content-type": "application/json", accept: "text/event-stream" },
-    body: JSON.stringify({ question }),
+    body: JSON.stringify({ question, mode }),
     signal,
   });
   if (r.status === 429) throw new Error("Too many questions. Wait a moment and try again.");
