@@ -253,3 +253,20 @@ def test_forced_chunks_come_first_in_every_search() -> None:
     out = box._search({"query": "q", "entity": None, "period": None})
     assert out.index('"C1"') < out.index("Attack text") < out.index("Other text")
     assert list(ledger.chunk_ids) == [7, 2, 1] and llm.turns == []
+
+
+def test_one_calculator_call_takes_many_calculations() -> None:
+    led = ledger()
+    box = ToolBox(cast(FilingTools, FakeTools()), led, TeeMeter(), k=8, budget_tokens=6000)
+    rev = {"name": "r", "source": "F1", "value": None, "unit": None}
+    calcs = [
+        {"expression": "r * 2", "inputs": [rev]},
+        {"expression": "r / 1234", "inputs": [rev]},  # number typed in: reported, not fatal
+        {"expression": "r + r", "inputs": [rev]},
+    ]
+    out = box._calc({"calculations": calcs})
+    assert list(led.evidence.calcs) == ["K1", "K2"] and "2. r / 1234: " in out
+    with pytest.raises(ToolArgError, match="typed into"):
+        box._calc({"calculations": [calcs[1]]})
+    with pytest.raises(ToolArgError, match="1 to 12"):
+        box._calc({"calculations": []})

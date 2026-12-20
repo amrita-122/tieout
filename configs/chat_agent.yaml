@@ -37,7 +37,7 @@ verifier:
   model: claude-haiku-5-5
   entail_model: claude-haiku-5-5
 agent:
-  max_tool_calls: 6
+  max_tool_calls: 8     # 6 until run 90
   max_tokens: 80000     # tool-loop tokens, cached ones included
   budget_usd: 0.05      # per question
   timeout_s: 90

@@ -74,6 +74,12 @@ def system_prompt(companies: list[str], max_calls: int) -> str:
         "- Put the id of its source right after every number and claim, one id per bracket, "
         "e.g. [F1] [F2], [K1], [C2]. "
         "Copy numbers from the source.\n"
+        "- If the question names a formula, a definition or a statement (e.g. 'based on the "
+        "income statement'), use exactly that, with the figures as that statement shows them; "
+        "search for the statement if the reported values don't match its lines.\n"
+        "- If the evidence has the figure asked for, give it, even when it sits in a note or "
+        "under a slightly different name; say where it is. Don't answer 0 or 'not found' "
+        "because of where a number is shown.\n"
         "- If the evidence does not contain the answer, say you could not find it and what is "
         "missing.\n"
         "- Do not give investment advice.\n\n"
@@ -82,6 +88,7 @@ def system_prompt(companies: list[str], max_calls: int) -> str:
 
 
 MAX_LOOKUPS = 12  # facts per get_fact call (the router's plan allows as many)
+MAX_CALCS = 12  # calculations per calculator call
 NO_CALLS_LEFT = (
     "No tool calls are left. Answer now, in plain text, from the evidence above. Do not "
     "write tool calls. If the evidence is not enough, say what is missing."
@@ -167,34 +174,47 @@ def tool_specs() -> list[ToolSpec]:
         ToolSpec(
             "calculator",
             "Evaluate arithmetic over named inputs: + - * / parentheses, abs, min, max, avg, "
-            "round. Every input names its source: an F# or K# id (its exact value is used), or "
-            "a C# id plus the number exactly as printed in that excerpt and the table's unit. "
-            "The expression uses input names only, never the numbers themselves: write "
-            "'(a + b) - c', not '(969 + 160) - 978'. Only constants such as 2, 100 or 365 may "
-            "appear in it. Returns [K#].",
+            f"round. Put every calculation you need in one call (up to {MAX_CALCS}), e.g. a "
+            "ratio for each of three years. Every input names its source: an F# or K# id (its "
+            "exact value is used; a K# from an earlier call, not this one), or a C# id plus the "
+            "number exactly as printed in that excerpt and the table's unit. The expression "
+            "uses input names only, never the numbers themselves: write '(a + b) - c', not "
+            "'(969 + 160) - 978'. Only constants such as 2, 100 or 365 may appear in it. "
+            "Returns one [K#] per calculation.",
             _obj(
                 {
-                    "expression": {
-                        "type": "string",
-                        "description": "e.g. (new - old) / old * 100",
-                    },
-                    "inputs": {
+                    "calculations": {
                         "type": "array",
                         "items": _obj(
                             {
-                                "name": {"type": "string"},
-                                "source": {"type": "string", "description": "F1, K2 or C3"},
-                                "value": _opt(
-                                    {"type": "string"},
-                                    "for a C# source: the number as printed; else null",
-                                ),
-                                "unit": _opt(
-                                    {"type": "string", "enum": list(UNITS)},
-                                    "for a C# source: the unit the table states; else null",
-                                ),
+                                "expression": {
+                                    "type": "string",
+                                    "description": "e.g. (new - old) / old * 100",
+                                },
+                                "inputs": {
+                                    "type": "array",
+                                    "items": _obj(
+                                        {
+                                            "name": {"type": "string"},
+                                            "source": {
+                                                "type": "string",
+                                                "description": "F1, K2 or C3",
+                                            },
+                                            "value": _opt(
+                                                {"type": "string"},
+                                                "for a C# source: the number as printed; else null",
+                                            ),
+                                            "unit": _opt(
+                                                {"type": "string", "enum": list(UNITS)},
+                                                "for a C# source: the unit the table states; "
+                                                "else null",
+                                            ),
+                                        }
+                                    ),
+                                },
                             }
                         ),
-                    },
+                    }
                 }
             ),
         ),
@@ -317,7 +337,22 @@ class ToolBox:
         return facts_text(refs, calcs)
 
     def _calc(self, a: dict[str, Any]) -> str:
-        return facts_text([], [self.ledger.calculate(a["expression"], a["inputs"])])
+        calcs = a["calculations"]
+        if not 1 <= len(calcs) <= MAX_CALCS:
+            raise ToolArgError(f"give 1 to {MAX_CALCS} calculations")
+        done: list[CalcRef] = []
+        failed: list[str] = []
+        for i, c in enumerate(calcs, 1):
+            try:
+                done.append(self.ledger.calculate(c["expression"], c["inputs"]))
+            except ToolArgError as e:
+                failed.append(f"{i}. {c['expression']}: {e}")
+        if not done:  # nothing computed: an error the model can act on
+            raise ToolArgError("; ".join(failed))
+        out = facts_text([], done)
+        if failed:
+            out += "\nNot computed:\n" + "\n".join(f"- {f}" for f in failed)
+        return out
 
 
 def facts_text(facts: list[FactRef], calcs: list[CalcRef]) -> str:
