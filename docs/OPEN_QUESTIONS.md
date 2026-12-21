@@ -17,14 +17,6 @@ Format: the problem, the options, Claude's recommendation, the stage where it bl
   - C. No paid gate in CI; run the gate locally before merging (`python -m tieout.index.versions gate`).
   **Recommendation:** C until the repo is pushed, then A. Adding secrets and pushing are both your call.
 
-
-- **#36. Partial amendments (stage 5; affects retrieval once live filings flow in).** BRIEF: "an amendment replaces its original". Implemented exactly that (`changes/amend.py`). But many 10-K/As only add Part III (executive pay, governance), or fix one exhibit. Superseding the full 10-K with one of those removes its MD&A and financial statements from retrieval and reports.
-  - *Option A (recommended):* supersede only when the amendment is complete, judged by a rule such as page count ≥ 50% of the original's, or containing Items 7 and 8. A partial amendment stays active next to its original and is never used as a comparison base.
-  - *Option B:* keep BRIEF's rule as is.
-- **#33. ✓ badge when the text still shows a ⚠ (stage 4; display and metric definition).** A line is ✓ when every claim the splitter extracted verifies. A number the splitter did not extract (often in a hedging sentence like "the excerpts do not quantify how much of the $304,000,000 …") still gets a ⚠ from the sweep. So 4 of 122 ✓ lines show a ⚠ in their text. Separately, `parse_numbers` reads "COVID-19" as −19.
-  - *Option A (recommended):* ✓ also requires no ⚠ in the rendered text; otherwise the line is ⚠ (in agent mode, that triggers a retry). Also fix the "COVID-19"-style parse (a hyphen after a letter is not a minus sign). This changes the ✓ definition in METRICS.md. The explanation rows would need re-running (≈ $0.55 for agent on dev + test, without faithfulness) to report rates under the new rule.
-  - *Option B:* keep the definition, and add a UI note explaining the ⚠ on a ✓ line.
-
 ## Parked (revisit after stage 4)
 Not decided; parked by the user on 2026-12-15. Each needs the user's approval (and an ADR) before any code or paid run. If either changes the final retrieval or generation stack, re-run the verifier test row (as run 65) and stage 4's agent-vs-pipeline row.
 
@@ -46,6 +38,8 @@ Not decided; parked by the user on 2026-12-15. Each needs the user's approval (a
 
 ## Resolved
 
+- **#36 Partial amendments** → A: only a complete amendment (≥ 50% of the original's pages, or MD&A + financial statements) supersedes. Decided 2026-12-20, [ADR 0071](decisions/0071-partial-amendments.md).
+- **#33 ✓ with a ⚠ in the text** → A: ✓ needs no ⚠ in the shown text; hyphenated names ("COVID-19") are not negatives; corrections keep the target's precision. Decided 2026-12-20, [ADR 0072](decisions/0072-check-means-no-warning.md).
 - **#51. Router/agent SEC-only on municipal questions** → user chose **B** (municipal toggle + as-is rows; faithfulness on toggle rows only): ADR 0068.
 
 - **#46 Stage-7 hosts** → fetch + UI link allowlists. Decided 2026-12-20, [ADR 0064](decisions/0064-stage-7-hosts.md).

@@ -386,7 +386,7 @@ An honest list, kept up to date as stages finish:
 - **End to end, retrieval does most of the defending.** Most attack pages are never retrieved. A better-targeted attack page would get through more often.
 - **Exfiltration was never tried by the model.** It never copied a planted link, so output sanitization is untested rather than proven.
 - **Small safety sets.** The guardrail scored 30/30 per split, which only rules out error rates above about 10%. Multi-turn advice requests are untested until the chat stage.
-- **Partial amendments.** A 10-K/A that only adds Part III currently supersedes the whole 10-K (OPEN_QUESTIONS #36).
+- **Partial amendments are judged by a fixed rule** (ADR 0071): a 10-K/A supersedes its original only with ≥ 50% of its pages or both MD&A and financial statements. The rule is untested on live amendments; the corpus has none.
 - **Municipal set is small and fairly easy** (45 test questions, 4 cities). Municipal change reports highlight 61 of 202 evidence sides; FIR values often differ from the printed thousands.
 - **Not yet measured:** risk-factor change scores (stage 4, waiting on hand labels).
 
@@ -416,6 +416,8 @@ Accepted decisions are recorded as ADRs in [docs/decisions/](docs/decisions/). T
 - [0068](docs/decisions/0068-municipal-toggle.md) Municipal toggle (company prompts byte-identical)
 - [0069](docs/decisions/0069-department-aliases.md) Department renames in retrieval
 - [0070](docs/decisions/0070-municipal-quality-fixes.md) Municipal fixes: FIR labels, faithfulness context v2, approximate evidence
+- [0071](docs/decisions/0071-partial-amendments.md) Only a complete amendment supersedes its original
+- [0072](docs/decisions/0072-check-means-no-warning.md) ✓ means no ⚠ in the shown text; hyphenated names are not negatives
 
 ---
 
