@@ -83,13 +83,18 @@ def parse_numbers(text: str, *, skip_years: bool = True) -> list[Written]:
         if pre.endswith(("[C", "[F", "[K", "FY", "Q")) or pre[-1:] in ("C", "F", "K", "Q"):
             continue  # [C3], FY2022, Q2
         has_unit = m.group("cur") or m.group("pct") or m.group("scale")
+        # "COVID-19", "Tier-1", "S-8": a hyphen right after a letter joins a name, it is
+        # not a minus sign (ADR 0072). Bare, it is not a quantity at all.
+        hyphen_name = m.group("neg") == "-" and m.start() > 0 and text[m.start() - 1].isalpha()
+        if hyphen_name and not has_unit:
+            continue
         if skip_years and _YEARISH.match(plain) and not has_unit:
             continue
         if not has_unit and _not_a_quantity(text, m.start("num"), m.end("num"), plain):
             continue
         dec = len(plain.split(".")[1]) if "." in plain else 0
         shown = Decimal(plain)
-        if m.group("neg") and m.group("neg") in "-−(":
+        if m.group("neg") and m.group("neg") in "-−(" and not hyphen_name:
             shown = -shown
         scale = _SCALE.get((m.group("scale") or "").lower(), Decimal(1))
         out.append(
@@ -151,9 +156,13 @@ def rewrite(w: Written, target: Decimal) -> str:
     value = target / w.scale
     if w.percent and abs(target) < 1 and abs(w.shown) >= 1:
         value = target * 100
-    q = Decimal(10) ** (-w.decimals) if w.decimals else Decimal(1)
+    # never more decimals than the target has: "-12.760763%" corrected to a K value of
+    # -12.8 is "-12.8%", not "-12.800000%"
+    exp = value.normalize().as_tuple().exponent
+    places = min(w.decimals, max(0, -exp)) if isinstance(exp, int) else w.decimals
+    q = Decimal(10) ** (-places) if places else Decimal(1)
     num = abs(value).quantize(q)
-    s = f"{num:,.{w.decimals}f}" if "," in w.text or abs(num) >= 10000 else f"{num:.{w.decimals}f}"
+    s = f"{num:,.{places}f}" if "," in w.text or abs(num) >= 10000 else f"{num:.{places}f}"
     neg = value < 0
     cur = "$" if w.currency else ""
     unit = ""

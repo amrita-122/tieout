@@ -159,12 +159,14 @@ def case_from_row(s: Any, row: ChangeRow) -> ChangeCase:
             ]
             if f1.value != 0:
                 p = calculator("(new - old) / abs(old) * 100", ins)
+                pct = round(p.result, 1)
+                shown = p.formula.rsplit(" = ", 1)[0]  # show the value the verifier checks
                 case.calcs.append(
                     CalcRef(
                         id="K2",
                         expression=p.expression,
-                        formula=f"percent change: {p.formula}",
-                        result=round(p.result, 1),
+                        formula=f"percent change: {shown} = {pct}",
+                        result=pct,
                     )
                 )
     return case

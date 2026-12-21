@@ -119,3 +119,24 @@ def test_empty_drafts_end_unexplained_even_if_verifier_would_pass() -> None:
     r = run_loop(s, Caps(max_retries=2))
     assert (r.outcome, r.stop_reason, r.attempts) == ("unexplained", "no_answer", 3)
     assert "verify" not in s.calls
+
+
+def test_sweep_warning_in_text_is_not_a_pass_and_feeds_back_the_sentence() -> None:
+    """ADR 0072: every claim verified, but the sweep flagged a number the splitter missed."""
+    swept = Verified(
+        "Sales rose on demand [C1]. The excerpts do not say how much of the $304,000,000 ⚠ "
+        "was due to price.",
+        [OK],
+        False,
+        [],
+    )
+    s = Script([swept, verdict(OK)])
+    r = run_loop(s, Caps(max_retries=2))
+    assert (r.outcome, r.attempts) == ("verified", 2)
+    assert "$304,000,000 ⚠" in s.feedback_seen[1] and "Sales rose" not in s.feedback_seen[1]
+
+
+def test_sweep_warning_left_after_cap_is_unverified() -> None:
+    swept = Verified("Up 3 ⚠ points [C1].", [OK], False, [])
+    r = run_loop(Script([swept] * 3), Caps(max_retries=2))
+    assert (r.outcome, r.stop_reason) == ("unverified", "warnings_after_retries")

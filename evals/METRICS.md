@@ -53,4 +53,4 @@ Code: `src/tieout/evals/change_score.py`. Eval set: `evals/changes/` (ADRs 0010,
   - **risk added / removed / changed:** from the user-corrected alignment in `risk_sheet.csv`; "changed" means a matched pair the user labels *material*.
 - **Precision, recall, F1** per type, with 95% Wilson intervals for precision and recall (n is small; read the intervals).
 - **False-flag rate** = false positives / gold negatives among the scored items.
-- **Explanations** (plain vs agent, ADR 0036): ✓ rate (verified), ⚠ rate (unverified), unexplained rate, faithfulness (the stage-3 Sonnet claim judge over the explanation and the context it was given), $/report (all investigator calls for one filing's lines), and p95 latency per change.
+- **Explanations** (plain vs agent, ADR 0036): ✓ rate (verified: core claim holds, no claim carries a ⚠, and since ADR 0072 no ⚠ anywhere in the shown text), ⚠ rate (unverified), unexplained rate, faithfulness (the stage-3 Sonnet claim judge over the explanation and the context it was given), $/report (all investigator calls for one filing's lines), and p95 latency per change.

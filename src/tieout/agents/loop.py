@@ -16,6 +16,7 @@ timeout checked before every model step. The tools behind the nodes are read-onl
 
 from __future__ import annotations
 
+import re
 import time
 from dataclasses import dataclass, field
 from typing import Any, Protocol, TypedDict
@@ -23,7 +24,7 @@ from typing import Any, Protocol, TypedDict
 from langgraph.graph import END, START, StateGraph
 
 from tieout.llm.base import CostMeter, Usage
-from tieout.verify.verifier import Evidence, Verified
+from tieout.verify.verifier import WARN, Evidence, Verified
 
 
 @dataclass
@@ -94,11 +95,20 @@ class LoopResult:
 
 
 NO_ANSWER = "NO_EXPLANATION"
+_SENTENCE = re.compile(r"(?<=[.!?])\s+")
 
 
 def failed_claims_feedback(v: Verified) -> str:
     bad = [c for c in v.claims if c.status in ("unsupported", "unverified")]
-    return "\n".join(f"- {c.text} ({c.note or c.status})" for c in bad)
+    lines = [f"- {c.text} ({c.note or c.status})" for c in bad]
+    if not lines:  # only the final sweep flagged numbers (ADR 0072)
+        lines = [
+            f"- {sent.strip()} (a number here is not stated by any fact or cited excerpt;"
+            " cite one that states it, or leave the number out)"
+            for sent in _SENTENCE.split(v.answer)
+            if WARN in sent
+        ]
+    return "\n".join(lines)
 
 
 def no_answer(draft: str) -> bool:
@@ -108,8 +118,12 @@ def no_answer(draft: str) -> bool:
 
 
 def passed(v: Verified) -> bool:
-    """✓: the core claim holds and no claim carries a ⚠."""
-    return not v.core_failed and not any(c.warning for c in v.claims)
+    """✓: the core claim holds, no claim carries a ⚠, and the shown text has no ⚠.
+
+    The final sweep can put ⚠ on a number the claim splitter never extracted (often in
+    a hedging sentence); such a line is ⚠, not ✓ (ADR 0072).
+    """
+    return not v.core_failed and not any(c.warning for c in v.claims) and WARN not in v.answer
 
 
 def build_loop(nodes: LoopNodes, caps: Caps, meter: TeeMeter, t0: float) -> Any:

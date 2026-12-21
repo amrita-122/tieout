@@ -526,3 +526,22 @@ def test_a_company_called_3m_is_not_three_million() -> None:
         w.value for w in parse_numbers("3M's FY2018 capex was $1,577 million; 3M Company paid $3M.")
     ]
     assert got == [Decimal("1577000000"), Decimal("3000000")]
+
+
+def test_hyphen_after_a_letter_is_a_name_not_a_minus_sign() -> None:
+    """ADR 0072: "COVID-19" was read as -19 and got a ⚠."""
+    assert parse_numbers("sales recovered after COVID-19 eased") == []
+    assert parse_numbers("registered on Form S-8") == []
+    tier = parse_numbers("a Tier-1 capital ratio of 12.5%")
+    assert [str(w.value) for w in tier] == ["12.5"]
+    assert [str(w.value) for w in parse_numbers("a change of -12.8%")] == ["-12.8"]
+
+
+def test_rewrite_never_adds_decimals_the_target_lacks() -> None:
+    """A draft's -12.760763% corrected to K2 = -12.8 reads -12.8%, not -12.800000%."""
+    w = parse_numbers("a change of -12.760763%")[0]
+    assert rewrite(w, Decimal("-12.8")) == "-12.8%"
+    w = parse_numbers("$4,506.25 million")[0]
+    assert rewrite(w, Decimal("4506000000.000000")) == "$4,506 million"
+    w = parse_numbers("$51.2 billion")[0]
+    assert rewrite(w, Decimal("51217000000")) == "$51.2 billion"
