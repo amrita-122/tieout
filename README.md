@@ -8,7 +8,7 @@
 
 The core rule: **code computes and verifies numbers, retrieval finds and explains evidence, and the LLM never does arithmetic.** Every technique sits behind a config toggle and is measured as its own row in an ablation table, run on a locked test split.
 
-> **Status: work in progress** (stages 1–3, 5 and 6 of 8 done; stage 4 waits on risk-factor labels; stage 7 next). This README describes what is built today and marks what is still planned. The full design is in [docs/BRIEF.md](docs/BRIEF.md). Live progress and the session log are in [docs/TASKS.md](docs/TASKS.md).
+> **Status: work in progress** (stages 1–3 and 5–7 of 8 done; stage 4 waits only on risk-factor labels; stage 8, deploy, next). This README describes what is built today and marks what is still planned. The full design is in [docs/BRIEF.md](docs/BRIEF.md). Live progress and the session log are in [docs/TASKS.md](docs/TASKS.md).
 
 ---
 
@@ -55,6 +55,19 @@ What the numbers say:
 - **Reranking hurt.** Both bge cross-encoders lowered page recall, whether they ran before or after two-stage, and v2-m3 adds about 45 s p95 on CPU. The brief expected reranking to be the biggest single precision gain. Here it wasn't, so it stays out.
 - **The verifier adds safety, not accuracy.** No unverified number reaches the user without a ⚠. It costs about 2–3× in price and latency, and changed numeric match by one question.
 - Every stack decision was made on dev. The test split was run once per row, at the end.
+
+### Transfer to Ontario municipalities (stage 7)
+
+Locked test split, n = 45 (4 cities, FIR 2022–2024, audited statements + budget books). Nothing was tuned on this set; the only change is the `municipal` toggle (ADR 0068) plus the ADR 0070 fixes. Full table: [ABLATION.md › Municipal](evals/ABLATION.md).
+
+| Configuration | Numeric match | Correct [95% CI] | Faithfulness |
+| --- | --- | --- | --- |
+| Naive | 0.533 | 0.556 [0.40, 0.69] | – |
+| Final stack, as tuned on FinanceBench | 0.100 | 0.133 [0.04, 0.22] | – |
+| Final stack + municipal toggle + ADR 0070 | 0.967 | **0.889** [0.80, 0.98] | **0.917** (v2) |
+| Chat agent + municipal toggle + ADR 0070 | 0.967 | **0.889** [0.80, 0.98] | 0.903 (v2) |
+
+Without the toggle the SEC-only scope gate abstains on most municipal questions; with it, FIR facts answer them. Change detection on SEC pairs: precision/recall 1.00 on dev and test (near-tautological, see ABLATION.md); the bounded investigator fully verifies 0.45 of change explanations.
 
 Cost: about $0.002 per query for the full verified pipeline, including every LLM call. Index build is about $0.19 (embeddings). Judging 75 questions costs about $0.21, plus about $0.72 when the faithfulness judge is on.
 
@@ -127,10 +140,10 @@ Dashed boxes are planned. Status per component:
 | Retrieval engine (pre-filters, multi-query, two-stage, context assembly; others measured) | ✅ built | `src/tieout/retrieval/` |
 | Facts (XBRL loader, alias map, periods, `get_fact`, calculator) | ✅ built | `src/tieout/facts/` |
 | Router + claim verifier + output contract | ✅ built | `src/tieout/pipelines/`, `src/tieout/verify/` |
-| Change detection, investigator agent, evidence UI | ⏳ stage 4 | — |
-| Production layer (EDGAR polling, ACL, red team, cache, tracing, CI gate) | ⏳ stage 5 | — |
-| Chat agent + MCP server | ⏳ stage 6 | — |
-| Municipal (Ontario FIR) | ⏳ stage 7 | — |
+| Change detection, investigator agent, evidence UI | ✅ built (risk-factor scores open) | `src/tieout/changes/`, `agents/`, `web/` |
+| Production layer (EDGAR polling, ACL, red team, cache, tracing, CI gate) | ✅ built | `jobs/`, `guard/`, `obs/`, `api/` |
+| Chat agent + MCP server | ✅ built | `agents/chat.py`, `mcp/` |
+| Municipal (Ontario FIR, department renames) | ✅ built | `facts/fir.py`, `changes/departments.py` |
 | Deploy (Render, then AWS) | ⏳ stage 8 | — |
 
 ---
@@ -334,7 +347,7 @@ docs/          BRIEF.md (design), TASKS.md (progress), OPEN_QUESTIONS.md, decisi
 data/raw/  data/derived/   gitignored
 ```
 
-Planned: `changes/`, `agents/`, `api/`, `mcp/`, `web/` (React + TypeScript) and `infra/`.
+Also built: `changes/`, `agents/`, `api/`, `mcp/`, `guard/`, `jobs/`, `obs/` and `web/` (React + TypeScript). Planned: `infra/`.
 
 ---
 
@@ -348,7 +361,7 @@ Planned: `changes/`, `agents/`, `api/`, `mcp/`, `web/` (React + TypeScript) and 
 | 4 | Change report + investigator agent + evidence UI | 🟡 built; change-detection precision/recall waits on hand labels |
 | 5 | Production layer: EDGAR polling, ACL, red team, cache, Langfuse, CI | ✅ done (paid CI eval gate deferred) |
 | 6 | Chat tab + chat agent + MCP server | ✅ done |
-| 7 | Municipal stage (Ontario FIR) | ⏳ |
+| 7 | Municipal stage (Ontario FIR) | ✅ done |
 | 8 | Deploy (Render, then AWS) | ⏳ |
 
 Stage order follows [ADR 0008](docs/decisions/0008-stage-order-report-before-production.md): the change report comes before the production layer.
@@ -373,7 +386,8 @@ An honest list, kept up to date as stages finish:
 - **Exfiltration was never tried by the model.** It never copied a planted link, so output sanitization is untested rather than proven.
 - **Small safety sets.** The guardrail scored 30/30 per split, which only rules out error rates above about 10%. Multi-turn advice requests are untested until the chat stage.
 - **Partial amendments.** A 10-K/A that only adds Part III currently supersedes the whole 10-K (OPEN_QUESTIONS #36).
-- **Not yet measured:** change-detection precision/recall (stage 4, waiting on hand labels).
+- **Municipal set is small and fairly easy** (45 test questions, 4 cities). Municipal change reports highlight 61 of 202 evidence sides; FIR values often differ from the printed thousands.
+- **Not yet measured:** risk-factor change scores (stage 4, waiting on hand labels).
 
 ---
 
