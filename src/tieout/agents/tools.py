@@ -23,7 +23,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from tieout.db import DocumentRow, EntityRow
-from tieout.facts.aliases import CONCEPTS
+from tieout.facts.aliases import CONCEPTS, all_concepts
 from tieout.facts.periods import parse_period
 from tieout.facts.tools import CalcError, FactResult, calculator, get_fact, resolve_entity
 from tieout.index.versions import REDTEAM_DOC_TYPE
@@ -159,7 +159,7 @@ class FilingTools:
         return self.pipe.retrieve(q, tr, vecs, filters=flt)
 
     def fact(self, entity: str, concept: str, period: str, span: str | None = None) -> FactResult:
-        if concept not in CONCEPTS:
+        if concept not in all_concepts():  # a company asked a FIR concept gets not_found
             raise ToolArgError(f"unknown concept {concept!r}. Concepts: {', '.join(CONCEPTS)}.")
         try:
             parse_period(period, span)

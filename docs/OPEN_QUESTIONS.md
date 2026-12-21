@@ -46,6 +46,8 @@ Not decided; parked by the user on 2026-12-15. Each needs the user's approval (a
 
 ## Resolved
 
+- **#51. Router/agent SEC-only on municipal questions** → user chose **B** (municipal toggle + as-is rows; faithfulness on toggle rows only): ADR 0068.
+
 - **#46 Stage-7 hosts** → fetch + UI link allowlists. Decided 2026-12-20, [ADR 0064](decisions/0064-stage-7-hosts.md).
 - **#47 FIR facts columns** → existing columns, no migration. Decided 2026-12-20, [ADR 0065](decisions/0065-fir-facts-columns.md).
 - **#48 Municipal eval set** → approved as drafted. Decided 2026-12-20, [ADR 0066](decisions/0066-municipal-eval-set.md).

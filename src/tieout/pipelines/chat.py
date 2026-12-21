@@ -48,7 +48,13 @@ class ChatPipeline(VerifiedPipeline):
         t0 = time.perf_counter()
         with trace.span("route", input=question) as sp:
             plan, rinfo = (
-                route(question, self.llm, self.router_cfg.get("model", gc["model"]), self.meter)
+                route(
+                    question,
+                    self.llm,
+                    self.router_cfg.get("model", gc["model"]),
+                    self.meter,
+                    municipal=self.municipal(question),
+                )
                 if self.router_cfg.get("enabled")
                 else (Plan(route="narrative"), {})
             )
@@ -68,6 +74,8 @@ class ChatPipeline(VerifiedPipeline):
                 info=info,
             )
 
+        muni = self.municipal(question)
+        info["municipal"] = muni
         caps = self.caps()
         meter = TeeMeter(parent=self.meter)
         ledger = Ledger()
@@ -97,13 +105,16 @@ class ChatPipeline(VerifiedPipeline):
             question,
             llm=cast(ToolUseProvider, self.llm),
             model=gc["model"],
-            system=system_prompt(list(self.tools.entities.values()), caps.max_tool_calls),
+            system=system_prompt(
+                list(self.tools.entities.values()), caps.max_tool_calls, municipal=muni
+            ),
             box=box,
             verify=check,
             caps=caps,
             meter=meter,
             max_tokens=gc.get("max_tokens", 8192),
             effort=gc.get("effort"),
+            municipal=muni,
         )
         v = res.verified
         abstained = res.outcome == "abstained" or v is None

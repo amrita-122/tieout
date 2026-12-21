@@ -24,7 +24,7 @@ from langgraph.graph import END, START, StateGraph
 
 from tieout.agents.loop import TeeMeter, failed_claims_feedback
 from tieout.agents.tools import UNITS, FilingTools, Ledger, ToolArgError
-from tieout.facts.aliases import CONCEPTS
+from tieout.facts.aliases import CONCEPTS, all_concepts, concepts_for
 from tieout.facts.tools import FactResult
 from tieout.llm.base import (
     AgentTurn,
@@ -52,7 +52,31 @@ class ChatCaps:
     retries: int = 1  # answers re-written after a failed core claim
 
 
-def system_prompt(companies: list[str], max_calls: int) -> str:
+# ADR 0068: the municipal variant swaps these SEC phrases; SEC prompts stay byte-identical.
+_MUNICIPAL_WORDING = {
+    "about company financial filings": (
+        "about Ontario municipalities' financial filings (audited consolidated financial "
+        "statements and budget books)"
+    ),
+    "- Company totals on the concept list:": "- Municipal totals on the concept list:",
+    "(segments, non-GAAP and operating measures, reasons, risks, legal matters, text)": (
+        "(budget figures, tax impacts, departments, note details, reasons, text)"
+    ),
+    "- For several companies or periods,": "- For several municipalities or years,",
+    "Companies covered:": "Municipalities and companies covered:",
+}
+
+
+def system_prompt(companies: list[str], max_calls: int, municipal: bool = False) -> str:
+    text = _system_prompt(companies, max_calls)
+    if municipal:
+        for old, new in _MUNICIPAL_WORDING.items():
+            assert old in text, old
+            text = text.replace(old, new)
+    return text
+
+
+def _system_prompt(companies: list[str], max_calls: int) -> str:
     return (
         "You answer one question about company financial filings, using the tools to look "
         "things up and only what the tools return as evidence.\n"
@@ -108,17 +132,33 @@ def _opt(typ: dict[str, Any], desc: str) -> dict[str, Any]:
     return {"anyOf": [typ, {"type": "null"}], "description": desc}
 
 
-def tool_specs() -> list[ToolSpec]:
-    concepts = "\n".join(
-        f"- {c.name} ({c.kind}, {c.unit})" + (f": {c.note}" if c.note else "")
-        for c in CONCEPTS.values()
-    )
-    entity = {"type": "string", "description": "company name from the covered list"}
-    concept = {"type": "string", "enum": list(CONCEPTS)}
-    period = {
-        "type": "string",
-        "description": '"FY2022" or "Q2 FY2023", in the company\'s fiscal labels',
-    }
+def tool_specs(municipal: bool = False) -> list[ToolSpec]:
+    if municipal:  # ADR 0068: FIR concepts in CAD, calendar years
+        every = all_concepts()
+        names = list(concepts_for("municipality"))
+        concepts = "\n".join(
+            f"- {n} ({every[n].kind}, CAD)" + (f": {every[n].note}" if every[n].note else "")
+            for n in names
+        )
+        entity = {"type": "string", "description": "municipality name from the covered list"}
+        concept = {"type": "string", "enum": names}
+        period = {
+            "type": "string",
+            "description": '"FY2023" for calendar year 2023 (municipalities report by calendar year)',
+        }
+        source = "Official reported municipal totals (Ontario Financial Information Return, FIR)"
+    else:
+        concepts = "\n".join(
+            f"- {c.name} ({c.kind}, {c.unit})" + (f": {c.note}" if c.note else "")
+            for c in CONCEPTS.values()
+        )
+        entity = {"type": "string", "description": "company name from the covered list"}
+        concept = {"type": "string", "enum": list(CONCEPTS)}
+        period = {
+            "type": "string",
+            "description": '"FY2022" or "Q2 FY2023", in the company\'s fiscal labels',
+        }
+        source = "Official reported (XBRL) company totals"
     span = _opt(
         {"type": "string", "enum": ["3M", "6M", "9M", "FY"]},
         "length of the reported period; null for the default (full year, or the 3 months of a quarter)",
@@ -143,7 +183,7 @@ def tool_specs() -> list[ToolSpec]:
         ),
         ToolSpec(
             "get_fact",
-            "Official reported (XBRL) company totals, each with id [F#] or not found. Put "
+            f"{source}, each with id [F#] or not found. Put "
             f"every value you need in one call (up to {MAX_LOOKUPS} lookups), e.g. revenue and "
             "capital expenditure for three years. Balance-sheet concepts are read at the "
             "period end. Concepts:\n" + concepts,
@@ -412,9 +452,10 @@ def run_chat(
     meter: TeeMeter,
     max_tokens: int = 8192,
     effort: str | None = None,
+    municipal: bool = False,
 ) -> ChatResult:
     t0 = time.perf_counter()
-    specs = tool_specs()
+    specs = tool_specs(municipal)
     loop_tokens = 0
 
     def cap(state: ChatState) -> str | None:

@@ -203,7 +203,13 @@ class VerifiedPipeline(RagPipeline):
         t0 = time.perf_counter()
         with trace.span("route", input=question) as sp:
             plan, rinfo = (
-                route(question, self.llm, self.router_cfg.get("model", gc["model"]), self.meter)
+                route(
+                    question,
+                    self.llm,
+                    self.router_cfg.get("model", gc["model"]),
+                    self.meter,
+                    municipal=self.municipal(question),
+                )
                 if self.router_cfg.get("enabled")
                 else (Plan(route="narrative"), {})
             )

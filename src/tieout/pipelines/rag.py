@@ -105,6 +105,15 @@ class RagPipeline:
         self.rerank_cache = ScoreCache() if self.rc.get("rerank") else None
         with self.session() as s:
             self.entities = [(r[0], r[1]) for r in s.execute(select(EntityRow.id, EntityRow.name))]
+            self.municipal_ids = frozenset(
+                s.scalars(select(EntityRow.id).where(EntityRow.entity_type == "municipality"))
+            )
+
+    def municipal(self, question: str) -> bool:
+        """ADR 0068: config toggle on and code matched a municipality in the question."""
+        if not self.cfg.get("municipal"):
+            return False
+        return bool(set(extract(question, self.entities).entity_ids) & self.municipal_ids)
 
     # ------------------------------------------------------------------ retrieval
 
