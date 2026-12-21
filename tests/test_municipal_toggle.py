@@ -48,3 +48,23 @@ def test_agent_municipal_variant() -> None:
     text = json.dumps(asdict(spec), default=str)
     assert "Financial Information Return" in text and "AccumulatedSurplus" in text
     assert '"NetIncome"' not in text
+
+
+def test_fir_facts_are_labelled_fir() -> None:
+    """ADR 0070: FIR facts are shown as FIR (models and the faithfulness judge); SEC
+    facts keep their XBRL label."""
+    from decimal import Decimal
+
+    from tieout.evals.faithfulness import _fact_line
+    from tieout.verify.contract import FactRef
+
+    kw = {"id": "F1", "entity": "X", "concept": "Revenue", "period": "FY2023"}
+    fir = FactRef(
+        **kw, value=Decimal(1), unit="CAD", tag="slc.10X", accession_no="FIR2023-1", form="FIR"
+    )
+    sec = FactRef(
+        **kw, value=Decimal(1), unit="USD", tag="us-gaap:Revenues", accession_no="0001", form="10-K"
+    )
+    assert (fir.source, sec.source) == ("FIR", "XBRL")
+    line = _fact_line(fir.model_dump(mode="json"))
+    assert line.startswith("[F1] X Revenue FY2023: 1 CAD (source: FIR slc.10X, FIR2023-1")

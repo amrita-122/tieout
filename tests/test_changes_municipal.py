@@ -38,3 +38,20 @@ def test_locate_uses_municipal_wording_for_cad() -> None:
     assert hit is not None and hit.row_label == "Amortization" and hit.page_no == 6
     # SEC wording ("depreciation") would not accept the municipal line
     assert locate(units, Decimal(38_809_116), "DepreciationAndAmortization", "USD") is None
+
+
+def test_fir_value_matches_printed_thousands_within_rounding() -> None:
+    """ADR 0070: FIR 2,718,396,672 vs printed 2,718,398 (thousands) is the same figure to
+    4 significant figures; the match is flagged approx. SEC (USD) matching is unchanged."""
+    from tieout.changes.locate import fir_rounding
+
+    units = [_unit("| Accumulated surplus | 2718398 | 2571412 |\n| Other | 2718398 | 1 |")]
+    v = Decimal(2_718_396_672)
+    hit = locate(units, v, "AccumulatedSurplus", "CAD")
+    assert hit is not None and hit.approx and hit.row_label == "Accumulated surplus"
+    assert locate(units, v, "AccumulatedSurplus", "USD") is None
+    exact = locate(units, Decimal(2_718_398_000), "AccumulatedSurplus", "CAD")
+    assert exact is not None and not exact.approx
+    # beyond 4 significant figures: no match
+    assert locate(units, Decimal(2_721_000_000), "AccumulatedSurplus", "CAD") is None
+    assert fir_rounding(Decimal(5_044_000)) == Decimal(500)

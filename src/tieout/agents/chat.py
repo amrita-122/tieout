@@ -64,6 +64,13 @@ _MUNICIPAL_WORDING = {
     ),
     "- For several companies or periods,": "- For several municipalities or years,",
     "Companies covered:": "Municipalities and companies covered:",
+    # ADR 0070: no unverifiable remarks on where a figure comes from (dev runs 106)
+    "Copy numbers from the source.\n": (
+        "Copy numbers from the source. [F#] facts are the municipality's Financial "
+        "Information Return (FIR) values: cite them as they are, and don't add remarks "
+        "about how they were reported or how they compare with the statements unless "
+        "the question asks.\n"
+    ),
 }
 
 
@@ -398,7 +405,7 @@ class ToolBox:
 def facts_text(facts: list[FactRef], calcs: list[CalcRef]) -> str:
     lines = [
         f"[{f.id}] {f.entity} {f.concept} {f.period}: {_fmt_value(f.value, f.unit)} "
-        f"(XBRL {f.tag}, {f.form} {f.accession_no})"
+        f"({f.source} {f.tag}, {f.form} {f.accession_no})"
         for f in facts
     ]
     lines += [f"[{k.id}] {k.formula}" for k in calcs]

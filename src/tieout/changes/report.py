@@ -71,6 +71,7 @@ def _side(loc: Located | None, pages: dict[int, int]) -> dict[str, Any] | None:
         "boxes": loc.boxes,
         "row_label": loc.row_label,
         "cell": loc.cell,
+        **({"approx": True} if loc.approx else {}),
     }
 
 

@@ -23,7 +23,7 @@ import yaml
 from tieout.config import DERIVED_DIR, EVALS_DIR, REPO_ROOT, get_settings
 from tieout.db import EvalRunRow, session_factory
 from tieout.evals import metrics as M
-from tieout.evals.faithfulness import context_text, faithfulness
+from tieout.evals.faithfulness import FAITH_CONTEXT, context_text, faithfulness
 from tieout.evals.financebench import Question, load_questions
 from tieout.evals.judge import judge
 from tieout.evals.split import SPLIT_FILE, file_sha256, load_split
@@ -185,6 +185,8 @@ def run(
     cfg = yaml.safe_load(config_path.read_text())
     if not with_faithfulness and cfg.get("judge", {}).get("faithfulness"):
         cfg["judge"]["faithfulness"] = False  # --no-faithfulness; the logged config shows it
+    if cfg.get("judge", {}).get("faithfulness"):
+        cfg["judge"]["faithfulness_context"] = FAITH_CONTEXT  # ADR 0070, logged with the run
     if retrieval_only:  # ADR 0030: no generation, no judge; the logged config shows it
         cfg["eval"] = {"retrieval_only": True}
         cfg.setdefault("judge", {})["faithfulness"] = False
