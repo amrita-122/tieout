@@ -19,3 +19,19 @@ def test_split_shape() -> None:
     assert len(split["dev"]) == 75
     assert len(split["test"]) == 75
     assert not set(split["dev"]) & set(split["test"])
+
+
+def test_municipal_split_and_questions_locked() -> None:
+    """Stage 7 (ADR 0066): the split and both question files it names are frozen."""
+    from tieout.evals.municipal import NARRATIVE_FILE, NUMERIC_FILE
+    from tieout.evals.municipal import SPLIT_FILE as MUNI_SPLIT
+
+    locked = (EVALS_DIR / "LOCKED_TEST.md").read_text()
+    for path in (MUNI_SPLIT, NUMERIC_FILE, NARRATIVE_FILE):
+        rel = path.relative_to(EVALS_DIR.parent).as_posix()
+        m = re.search(re.escape(rel) + r" \|(?: [^|]* \|)?? `([0-9a-f]{64})`", locked)
+        assert m, f"lock entry missing for {rel}"
+        assert file_sha256(path) == m.group(1), f"{rel} changed after it was locked"
+    split = json.loads(MUNI_SPLIT.read_text())
+    assert len(split["dev"]) == len(split["test"]) == 45
+    assert not set(split["dev"]) & set(split["test"])
