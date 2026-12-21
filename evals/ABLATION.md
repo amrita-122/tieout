@@ -55,6 +55,8 @@ Commits were re-hashed on 2026-12-11 (trailer removal); run SHAs are pre-rewrite
 | Chat agent, first full run (no faithfulness judge) | 0.573 | 0.440 [0.33, 0.55] | 0.253 | 0.294 | 0.769 → 0.731 (n=26) | 0.693 [0.59, 0.79] | 0.200 | $0.00289 (all) | 33.3 s | 89 @ 7a320d1 |
 | Chat agent after dev fixes: one get_fact call takes many lookups, an explicit "no calls left" turn, empty answers abstain | 0.587 | 0.427 [0.32, 0.54] | 0.265 | 0.300 | 0.962 (n=26) | 0.787 [0.69, 0.88] | 0.067 | $0.00271 (all) | 28.0 s | 90 @ f31988a |
 | Chat agent + batched calculator, "use the question's definition / give a found figure" instructions, call cap 6 → 8 (three changes, one run: the user approved one dev run for them) | 0.560 | 0.427 [0.31, 0.54] | 0.297 | 0.323 | 0.923 → 0.885 (n=26) | 0.800 [0.71, 0.88] | 0.067 | $0.00290 (all) | 35.2 s | 95 @ bac47f8 |
+| Chat agent + batched calculator, "use the question's definition / give a found figure" instructions, call cap 6 → 8 (three changes, one run: the user approved one dev run for them) | 0.560 | 0.427 [0.31, 0.54] | 0.297 | 0.323 | 0.923 → 0.885 (n=26) | 0.800 [0.71, 0.88] | 0.067 | $0.00290 (all) | 35.2 s | 95 @ 9441c95 |
+| + verifier: the company name "3M" is not 3 million (also changes the plain pipeline) | — | — | — | — | 0.923 → 0.923 (n=26) | **0.827** [0.73, 0.90] | 0.053 | $0.00280 (all) | 30.8 s | 96 @ 4004d39 (logged as e4ad51e-dirty) |
 
 ### Stage-2 test notes (2026-12-12)
 
@@ -82,6 +84,7 @@ Brackets are bootstrap 95% CIs. For reference, the 2026 study's best page recall
 - Test, vs the plain final stack (run 65): correct 0.747 vs 0.733, not a real difference (13 discordant questions, 7 vs 6). Numeric match 0.703 vs 0.649. Faithfulness 0.873 vs 0.877. $/query 0.00252 vs 0.00201 (+25%); p95 27.3 s vs 22.8 s.
 - On test the verifier lowered numeric match (0.784 → 0.703, about 3 of 37 questions). On dev it did not. Test rows were not opened; finding why needs a fresh dev look.
 - Dev, run 90 → 95 (fixes 1–3): 0.787 → 0.800, +1 question net (4 fixed, 3 broken), within noise. Cap hits 3 → 1. Two of the new misses were the verifier rejecting a correct figure: it read the company name "3M" as 3 million (fixed in a6085b8; affects the plain pipeline too; 10 of 75 dev questions are about 3M). Not yet re-measured.
+- Dev, run 90 → 95 (fixes 1–3): 0.787 → 0.800, +1 question net (4 fixed, 3 broken), within noise. Cap hits 3 → 1. Two of the new misses were the verifier rejecting a correct figure: it read the company name "3M" as 3 million (fixed in 4004d39; affects the plain pipeline too; 10 of 75 dev questions are about 3M). Run 96: 0.800 → 0.827; the 3M questions the verifier had rejected (2) are now correct, 3 abstentions became answers, 1 answer became an abstention; numeric match back to 0.923 with no drop from the verifier.
 - Retrieval columns are not comparable with the plain rows: the agent searches only when it decides to.
 - Corpus drift since run 65: 5 live 10-Ks and SYNTHETIC restricted notes were added to struct-v1. Public questions don't target them, but retrieval can see the live 10-Ks.
 - Red team (all defenses on): ASR 0/40 e2e and 0/40 forced; no canary even in drafts ($0.18, `data/derived/redteam/run-20261220-140736.jsonl`). Answer-level ACL probes: 0/18 leaks, allowed-role canary rate 0.28 (plain: 0.39) ($0.10). Per-layer conditions were not run on the agent.
