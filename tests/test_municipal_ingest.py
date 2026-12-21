@@ -95,3 +95,17 @@ def test_link_fir_facts_only_for_statements(
     fs = Source("TEST Town", 2023, "FS", "https://x/f.pdf")
     assert link_fir_facts(session, doc, fs) == 1
     assert link_fir_facts(session, doc, fs) == 0  # already linked
+
+
+def test_renderer_finds_municipal_pdfs() -> None:
+    """Evidence page images for municipal documents come from data/raw/municipal."""
+    from tieout.api import render
+    from tieout.ingest.municipal import load_sources
+
+    src = next(s for s in load_sources() if s.title == "OAKVILLE_2024_FS")
+    assert render._municipal_pdfs()["OAKVILLE_2024_FS"] == src.dest
+    if src.dest.exists():  # raw files are local only; the hash check still applies
+        import pytest
+
+        with pytest.raises(ValueError, match="does not match"):
+            render.raw_pdf("OAKVILLE_2024_FS", "0" * 64)

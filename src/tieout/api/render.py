@@ -19,9 +19,18 @@ RENDER_SCALE = 2.0  # 144 dpi
 _lock = threading.Lock()  # pdfium is not thread-safe
 
 
+@lru_cache(maxsize=1)
+def _municipal_pdfs() -> dict[str, Path]:
+    from tieout.ingest.municipal import load_sources
+
+    return {src.title: src.dest for src in load_sources()}
+
+
 @lru_cache(maxsize=256)
 def raw_pdf(title: str, raw_hash: str) -> Path:
     p = FB_DIR / "pdfs" / f"{title}.pdf"
+    if not p.exists():
+        p = _municipal_pdfs().get(title, p)  # stage 7: data/raw/municipal (sources.yaml)
     if not p.exists():
         # Live EDGAR filings: raw_hash is the raw HTML's; the page images come from its
         # derived PDF (ADR 0009), the same file Docling parsed.
