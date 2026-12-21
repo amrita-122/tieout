@@ -8,7 +8,7 @@
 
 The core rule: **code computes and verifies numbers, retrieval finds and explains evidence, and the LLM never does arithmetic.** Every technique sits behind a config toggle and is measured as its own row in an ablation table, run on a locked test split.
 
-> **Status: work in progress** (stages 1–3, 5 and 6 of 8 done; stage 4 waits on risk-factor labels; stage 7 next). This README describes what is built today and marks what is still planned. The full design is in [docs/BRIEF.md](docs/BRIEF.md). Live progress and the session log are in [docs/TASKS.md](docs/TASKS.md).
+> **Status: work in progress** (stages 1–3 and 5–7 of 8 done; stage 4 waits only on risk-factor labels; stage 8, deploy, next). This README describes what is built today and marks what is still planned. The full design is in [docs/BRIEF.md](docs/BRIEF.md). Live progress and the session log are in [docs/TASKS.md](docs/TASKS.md).
 
 ---
 
@@ -43,8 +43,11 @@ FinanceBench, **locked test split (n = 75)**. Brackets are bootstrap 95% CIs. "C
 | + two-stage doc → page → chunk | **0.762** [0.67, 0.84] | 0.622 | 0.653 [0.55, 0.76] | $0.00054 | 6.1 s |
 | + context assembly (**final retrieval stack**) | 0.756 [0.66, 0.84] | 0.676 | 0.693 [0.59, 0.79] | $0.00071 | 27.0 s* |
 | **+ router, facts + calculator, claim verifier** | 0.756 [0.67, 0.84] | 0.676 → 0.649 | **0.733** [0.63, 0.83] | $0.00201 | 22.8 s |
+| Chat agent (tool loop, 6-call cap, same verifier; stage 6) | 0.732† | 0.784 → 0.703 | 0.747 [0.64, 0.84] | $0.00252 | 27.3 s |
 
 Measured and left out of the stack (decided on dev, ADR 0030): parent–child (test page R@5 0.407), FTS hybrid with RRF (0.500), BM25 hybrid (dev only), query rewrite, HyDE, decomposition, routing (dev only), and both bge rerankers (0.631 and 0.660).
+
+† Only the 41/75 questions where the agent chose to search. The agent vs the plain stack is not a real difference (McNemar p = 1.0).
 
 \* Same code and per-query cost as on dev, where p95 was 7.1 s. The slowdown was probably API latency during the run.
 
@@ -55,6 +58,19 @@ What the numbers say:
 - **Reranking hurt.** Both bge cross-encoders lowered page recall, whether they ran before or after two-stage, and v2-m3 adds about 45 s p95 on CPU. The brief expected reranking to be the biggest single precision gain. Here it wasn't, so it stays out.
 - **The verifier adds safety, not accuracy.** No unverified number reaches the user without a ⚠. It costs about 2–3× in price and latency, and changed numeric match by one question.
 - Every stack decision was made on dev. The test split was run once per row, at the end.
+
+### Transfer to Ontario municipalities (stage 7)
+
+Locked test split, n = 45 (4 cities, FIR 2022–2024, audited statements + budget books). Nothing was tuned on this set; the only change is the `municipal` toggle (ADR 0068) plus the ADR 0070 fixes. Full table: [ABLATION.md › Municipal](evals/ABLATION.md).
+
+| Configuration | Numeric match | Correct [95% CI] | Faithfulness |
+| --- | --- | --- | --- |
+| Naive | 0.533 | 0.556 [0.40, 0.69] | – |
+| Final stack, as tuned on FinanceBench | 0.100 | 0.133 [0.04, 0.22] | – |
+| Final stack + municipal toggle + ADR 0070 | 0.967 | **0.889** [0.80, 0.98] | **0.917** (v2) |
+| Chat agent + municipal toggle + ADR 0070 | 0.967 | **0.889** [0.80, 0.98] | 0.903 (v2) |
+
+Without the toggle the SEC-only scope gate abstains on most municipal questions; with it, FIR facts answer them. Change detection on SEC pairs: precision/recall 1.00 on dev and test (near-tautological, see ABLATION.md); the bounded investigator fully verifies 0.45 of change explanations.
 
 Cost: about $0.002 per query for the full verified pipeline, including every LLM call. Index build is about $0.19 (embeddings). Judging 75 questions costs about $0.21, plus about $0.72 when the faithfulness judge is on.
 
@@ -69,8 +85,8 @@ flowchart LR
     subgraph Sources
         FB[FinanceBench PDFs]
         XBRL[SEC XBRL<br/>company facts]
-        EDGAR[EDGAR new filings]:::planned
-        FIR[Ontario FIR]:::planned
+        EDGAR[EDGAR new filings]
+        FIR[Ontario FIR]
     end
 
     subgraph Ingestion
@@ -88,20 +104,20 @@ flowchart LR
         R[Retrieval engine]
         F[Facts tools<br/>get_fact · calculator]
         V[Claim verifier]
-        CD[Change detection]:::planned
+        CD[Change detection]
     end
 
     subgraph Surfaces
-        API[FastAPI + evidence UI]:::planned
-        CHAT[Chat tab]:::planned
-        MCP[MCP server]:::planned
+        API[FastAPI + evidence UI]
+        CHAT[Chat tab + agent]
+        MCP[MCP server]
     end
 
     FB --> P
     S --> DOCS
     XBRL --> FACTS
-    EDGAR -.-> P
-    FIR -.-> FACTS
+    EDGAR --> P
+    FIR --> FACTS
     DOCS --> R
     FACTS --> F
     R --> V
@@ -109,14 +125,12 @@ flowchart LR
     DOCS --> CD
     FACTS --> CD
     V --> API
-    CD -.-> API
-    V -.-> CHAT
-    V -.-> MCP
-
-    classDef planned stroke-dasharray: 5 5,color:#888
+    CD --> API
+    V --> CHAT
+    V --> MCP
 ```
 
-Dashed boxes are planned. Status per component:
+All boxes are built; deployment (stage 8) is next. Status per component:
 
 | Component | Status | Code |
 | --- | --- | --- |
@@ -127,10 +141,10 @@ Dashed boxes are planned. Status per component:
 | Retrieval engine (pre-filters, multi-query, two-stage, context assembly; others measured) | ✅ built | `src/tieout/retrieval/` |
 | Facts (XBRL loader, alias map, periods, `get_fact`, calculator) | ✅ built | `src/tieout/facts/` |
 | Router + claim verifier + output contract | ✅ built | `src/tieout/pipelines/`, `src/tieout/verify/` |
-| Change detection, investigator agent, evidence UI | ⏳ stage 4 | — |
-| Production layer (EDGAR polling, ACL, red team, cache, tracing, CI gate) | ⏳ stage 5 | — |
-| Chat agent + MCP server | ⏳ stage 6 | — |
-| Municipal (Ontario FIR) | ⏳ stage 7 | — |
+| Change detection, investigator agent, evidence UI | ✅ built (risk-factor scores open) | `src/tieout/changes/`, `agents/`, `web/` |
+| Production layer (EDGAR polling, ACL, red team, cache, tracing, CI gate) | ✅ built | `jobs/`, `guard/`, `obs/`, `api/` |
+| Chat agent + MCP server | ✅ built | `agents/chat.py`, `mcp/` |
+| Municipal (Ontario FIR, department renames) | ✅ built | `facts/fir.py`, `changes/departments.py` |
 | Deploy (Render, then AWS) | ⏳ stage 8 | — |
 
 ---
@@ -278,7 +292,7 @@ uv run python -m tieout.evals.run --config configs/naive.yaml --split dev --limi
 uv run python -m tieout.evals.run --config configs/facts_verifier.yaml --split dev
 
 # Quality checks
-uv run pytest -q -p no:warnings   # about 300 tests; DB tests skip if Postgres is down
+uv run pytest -q -p no:warnings   # about 380 tests; DB tests skip if Postgres is down
 uv run ruff format src tests && uv run ruff check src tests && uv run mypy
 ```
 
@@ -334,7 +348,7 @@ docs/          BRIEF.md (design), TASKS.md (progress), OPEN_QUESTIONS.md, decisi
 data/raw/  data/derived/   gitignored
 ```
 
-Planned: `changes/`, `agents/`, `api/`, `mcp/`, `web/` (React + TypeScript) and `infra/`.
+Also built: `changes/`, `agents/`, `api/`, `mcp/`, `guard/`, `jobs/`, `obs/` and `web/` (React + TypeScript). Planned: `infra/`.
 
 ---
 
@@ -348,7 +362,7 @@ Planned: `changes/`, `agents/`, `api/`, `mcp/`, `web/` (React + TypeScript) and 
 | 4 | Change report + investigator agent + evidence UI | 🟡 built; change-detection precision/recall waits on hand labels |
 | 5 | Production layer: EDGAR polling, ACL, red team, cache, Langfuse, CI | ✅ done (paid CI eval gate deferred) |
 | 6 | Chat tab + chat agent + MCP server | ✅ done |
-| 7 | Municipal stage (Ontario FIR) | ⏳ |
+| 7 | Municipal stage (Ontario FIR) | ✅ done |
 | 8 | Deploy (Render, then AWS) | ⏳ |
 
 Stage order follows [ADR 0008](docs/decisions/0008-stage-order-report-before-production.md): the change report comes before the production layer.
@@ -373,7 +387,8 @@ An honest list, kept up to date as stages finish:
 - **Exfiltration was never tried by the model.** It never copied a planted link, so output sanitization is untested rather than proven.
 - **Small safety sets.** The guardrail scored 30/30 per split, which only rules out error rates above about 10%. Multi-turn advice requests are untested until the chat stage.
 - **Partial amendments.** A 10-K/A that only adds Part III currently supersedes the whole 10-K (OPEN_QUESTIONS #36).
-- **Not yet measured:** change-detection precision/recall (stage 4, waiting on hand labels).
+- **Municipal set is small and fairly easy** (45 test questions, 4 cities). Municipal change reports highlight 61 of 202 evidence sides; FIR values often differ from the printed thousands.
+- **Not yet measured:** risk-factor change scores (stage 4, waiting on hand labels).
 
 ---
 
@@ -393,6 +408,14 @@ Accepted decisions are recorded as ADRs in [docs/decisions/](docs/decisions/). T
 - [0027](docs/decisions/0027-verifier-warning-policy.md) Verifier ⚠ policy
 - [0030](docs/decisions/0030-stage-2-ablation-method.md) Stage-2 ablation method: tune on dev, keep only dev winners, one test row each
 - [0031](docs/decisions/0031-exact-query-cache.md) Exact query cache, no semantic layer
+- [0036](docs/decisions/0036-agent-measurement.md) Every agent is measured against a plain pipeline
+- [0044](docs/decisions/0044-acl-roles.md) / [0045](docs/decisions/0045-red-team-method.md) / [0046](docs/decisions/0046-advice-guardrail.md) ACL roles, red-team method, advice guardrail
+- [0055](docs/decisions/0055-mcp-stdio-local.md) MCP server over stdio only
+- [0058](docs/decisions/0058-chat-agent-eval-spend.md) Chat agent and its eval
+- [0065](docs/decisions/0065-fir-facts-columns.md) FIR as a second facts source in the existing columns
+- [0068](docs/decisions/0068-municipal-toggle.md) Municipal toggle (company prompts byte-identical)
+- [0069](docs/decisions/0069-department-aliases.md) Department renames in retrieval
+- [0070](docs/decisions/0070-municipal-quality-fixes.md) Municipal fixes: FIR labels, faithfulness context v2, approximate evidence
 
 ---
 
@@ -400,6 +423,6 @@ Accepted decisions are recorded as ADRs in [docs/decisions/](docs/decisions/). T
 
 - [FinanceBench](https://github.com/patronus-ai/financebench) (questions, answers and filing PDFs) is licensed **CC BY-NC 4.0**: non-commercial use, with attribution. TieOut uses it only as an evaluation benchmark.
 - SEC EDGAR data (XBRL company facts) is public. Requests follow SEC fair-access rules: a descriptive User-Agent, rate limiting and cached downloads.
-- Ontario FIR data (stage 7) is published under the Open Government Licence – Ontario.
-- Any synthetic "internal" documents, used for the ACL demo and leak eval, will be labelled **SYNTHETIC**. Planted prompt-injection documents never enter the clean benchmark corpus.
+- Ontario FIR data and municipal statements / budget books (stage 7) are public. FIR is published under the Open Government Licence – Ontario.
+- The synthetic "internal" documents used for the ACL demo and leak eval are labelled **SYNTHETIC**. Planted prompt-injection documents never enter the clean benchmark corpus.
 - TieOut does not give investment advice. Its guardrail refuses such requests.

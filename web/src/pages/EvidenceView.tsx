@@ -65,8 +65,14 @@ export function EvidenceView() {
       </div>
 
       <div className="pages">
-        <PageView page={data.old_page} label={`Before · ${data.old_document?.title ?? ""}`} />
-        <PageView page={data.new_page} label={`After · ${data.new_document.title}`} />
+        <PageView
+          page={data.old_page}
+          label={`Before · ${data.old_document?.title ?? ""}${approxNote(data.detail, "old")}`}
+        />
+        <PageView
+          page={data.new_page}
+          label={`After · ${data.new_document.title}${approxNote(data.detail, "new")}`}
+        />
       </div>
 
       {cited && (
@@ -92,4 +98,11 @@ export function EvidenceView() {
       )}
     </section>
   );
+}
+
+/** ADR 0070: a municipal figure highlighted because it equals the FIR value to 4
+ * significant figures (FIR's exact value differs from the printed thousands). */
+function approxNote(detail: Record<string, unknown>, side: "old" | "new"): string {
+  const a = detail.approx as Record<string, boolean> | undefined;
+  return a?.[side] ? " · printed figure matches FIR within rounding" : "";
 }

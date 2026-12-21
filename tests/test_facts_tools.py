@@ -10,7 +10,7 @@ from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
 
 from tieout.db import ConceptAliasRow, EntityRow, FactRow, get_engine
-from tieout.facts.aliases import CONCEPTS, SYNONYMS, canonical, sync_aliases
+from tieout.facts.aliases import CONCEPTS, SYNONYMS, all_concepts, canonical, sync_aliases
 from tieout.facts.periods import FiscalPeriod, parse_period, span_of
 from tieout.facts.tools import CalcError, calculator, get_fact
 
@@ -224,9 +224,13 @@ def test_get_fact_not_found_reasons(session: Session, shoe_co: EntityRow) -> Non
 @pytest.mark.db
 def test_sync_aliases(session: Session) -> None:
     n = sync_aliases(session)
-    assert n == sum(len(c.tags) for c in CONCEPTS.values())
-    rows = session.scalars(select(ConceptAliasRow).where(ConceptAliasRow.source == "xbrl")).all()
+    fir = sum(len(c.fir) for c in all_concepts().values())
+    assert n == sum(len(c.tags) for c in CONCEPTS.values()) + fir
+    rows = session.scalars(
+        select(ConceptAliasRow).where(ConceptAliasRow.source.in_(("xbrl", "fir")))
+    ).all()
     assert len(rows) == n
+    assert sum(r.source == "fir" for r in rows) == fir
     assert sync_aliases(session) == n  # idempotent
 
 

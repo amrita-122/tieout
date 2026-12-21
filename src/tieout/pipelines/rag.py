@@ -17,6 +17,7 @@ Metrics use the ranked list (`retrieved`); the prompt may reorder it.
 
 from __future__ import annotations
 
+import re
 import time
 from dataclasses import replace
 from typing import Any
@@ -105,6 +106,43 @@ class RagPipeline:
         self.rerank_cache = ScoreCache() if self.rc.get("rerank") else None
         with self.session() as s:
             self.entities = [(r[0], r[1]) for r in s.execute(select(EntityRow.id, EntityRow.name))]
+            self.municipal_ids = frozenset(
+                s.scalars(select(EntityRow.id).where(EntityRow.entity_type == "municipality"))
+            )
+
+    def department_variants(self, question: str, limit: int = 3) -> list[str]:
+        """ADR 0069 (`retrieval.department_aliases`): copies of the question with each
+        named department swapped for the names it had in other years (confirmed entries of
+        evals/municipal/departments.yaml), so either year's pages can be found."""
+        if not self.rc.get("department_aliases"):
+            return []
+        from tieout.changes.departments import load, names_for
+
+        if not hasattr(self, "_dept_changes"):
+            self._dept_changes = [c for c in load() if c.status == "confirmed"]
+        ids = set(extract(question, self.entities).entity_ids) & self.municipal_ids
+        names = {i: n for i, n in self.entities}
+        out: list[str] = []
+        for eid in sorted(ids):
+            ent = names[eid]
+            members = {m for c in self._dept_changes if c.entity == ent for m in c.old + c.new}
+            # longest first, so "Parks and Open Space - Maintenance" wins over a shorter name
+            for m in sorted(members, key=len, reverse=True):
+                pat = re.compile(re.escape(m).replace("\\&", "(?:&|and)"), re.I)
+                if not pat.search(question):
+                    continue
+                for other in sorted(names_for(self._dept_changes, ent, m) - {m}):
+                    v = pat.sub(other, question)
+                    if v not in out and v != question:
+                        out.append(v)
+                break  # one department per question
+        return out[:limit]
+
+    def municipal(self, question: str) -> bool:
+        """ADR 0068: config toggle on and code matched a municipality in the question."""
+        if not self.cfg.get("municipal"):
+            return False
+        return bool(set(extract(question, self.entities).entity_ids) & self.municipal_ids)
 
     # ------------------------------------------------------------------ retrieval
 

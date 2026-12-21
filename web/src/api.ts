@@ -139,7 +139,7 @@ export interface MetricsSnapshot {
   };
 }
 
-export type LabelSheetName = "numeric" | "risk";
+export type LabelSheetName = "numeric" | "risk" | "narrative";
 export type LabelRow = Record<string, string> & { _i: string; _done: string };
 export interface LabelSheet {
   columns: string[];

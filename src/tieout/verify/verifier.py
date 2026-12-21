@@ -89,7 +89,7 @@ class Evidence:
             return self.texts[i]
         if i in self.facts:
             f = self.facts[i]
-            return f"{f.entity} {f.concept} for {f.period}: {f.value} {f.unit} (XBRL {f.tag})"
+            return f"{f.entity} {f.concept} for {f.period}: {f.value} {f.unit} ({f.source} {f.tag})"
         if i in self.calcs:
             return f"Calculation: {self.calcs[i].formula}"
         return ""

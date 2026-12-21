@@ -175,7 +175,7 @@ def facts_block(facts: list[FactRef], calcs: list[CalcRef]) -> str:
         return ""
     lines = [
         f"[{f.id}] {f.entity} {f.concept} {f.period}: {_fmt_value(f.value, f.unit)} "
-        f"(XBRL {f.tag}, {f.accession_no})"
+        f"({f.source} {f.tag}, {f.accession_no})"
         for f in facts
     ]
     lines += [f"[{k.id}] {k.formula}" for k in calcs]

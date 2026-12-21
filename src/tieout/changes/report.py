@@ -29,8 +29,8 @@ from tieout.changes.comparable import Filing, load_filings, pairs
 from tieout.changes.locate import Located, locate
 from tieout.changes.numeric import DEFAULT_MATERIALITY, NumericChange, concept_values, diff
 from tieout.changes.risk import RiskItem, RiskMatch
-from tieout.db import ChangeRow, DocumentRow, PageRow
-from tieout.facts.aliases import CONCEPTS
+from tieout.db import ChangeRow, DocumentRow, EntityRow, FactRow, PageRow
+from tieout.facts.aliases import CONCEPTS, concepts_for
 from tieout.ingest.pipeline import load_units
 
 
@@ -38,6 +38,9 @@ from tieout.ingest.pipeline import load_units
 class ReportConfig:
     materiality: dict[str, Any] = field(default_factory=lambda: dict(DEFAULT_MATERIALITY))
     concepts: tuple[str, ...] = tuple(CONCEPTS)
+    municipal_concepts: tuple[str, ...] = field(
+        default_factory=lambda: concepts_for("municipality")
+    )
     risk: bool = True
     risk_match: dict[str, Any] = field(default_factory=dict)
 
@@ -68,6 +71,7 @@ def _side(loc: Located | None, pages: dict[int, int]) -> dict[str, Any] | None:
         "boxes": loc.boxes,
         "row_label": loc.row_label,
         "cell": loc.cell,
+        **({"approx": True} if loc.approx else {}),
     }
 
 
@@ -108,14 +112,25 @@ def pair_context(s: Session, new: Filing, old: Filing) -> PairContext:
     )
 
 
+def facts_accession(s: Session, doc: DocumentRow) -> str | None:
+    """The accession whose facts belong to this document: an SEC filing's own; for a
+    municipal FS, the FIR return linked to it (FIR{year}-{MUNID}, ADR 0065)."""
+    if doc.accession_no:
+        return doc.accession_no
+    accns = s.scalars(
+        select(FactRow.accession_no).where(FactRow.document_id == doc.id).distinct()
+    ).all()
+    return accns[0] if len(accns) == 1 else None
+
+
 def numeric_changes(s: Session, ctx: PairContext, cfg: ReportConfig) -> list[NumericChange]:
     """Every YoY diff and restatement for the configured concepts (material or not)."""
+    ent = s.get(EntityRow, ctx.new.entity_id)
+    municipal = ent is not None and ent.entity_type == "municipality"
+    accn_new, accn_old = facts_accession(s, ctx.new_doc), facts_accession(s, ctx.old_doc)
     out: list[NumericChange] = []
-    for c in cfg.concepts:
-        cv = concept_values(
-            s, ctx.new, ctx.old, c, ctx.new_doc.accession_no, ctx.old_doc.accession_no
-        )
-        out += diff(cv, cfg.materiality)
+    for c in cfg.municipal_concepts if municipal else cfg.concepts:
+        out += diff(concept_values(s, ctx.new, ctx.old, c, accn_new, accn_old), cfg.materiality)
     return out
 
 

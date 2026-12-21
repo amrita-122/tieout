@@ -1,0 +1,89 @@
+# Stage-7 municipal corpus (ADRs 0060, 0061, 0064). Hand-maintained; found 2026-12-20 on each
+# city's finance pages. kind: FS = audited consolidated financial statements, BUDGET = budget book.
+documents:
+  - entity: City of Burlington
+    year: 2022
+    kind: FS
+    url: https://www.burlington.ca/media/3spl1iod/2022-city-of-burlington-financial-statement.pdf
+  - entity: City of Burlington
+    year: 2023
+    kind: FS
+    url: https://www.burlington.ca/media/1ltd0tcr/2023-city-of-burlington-financial-statement.pdf
+  - entity: City of Burlington
+    year: 2024
+    kind: FS
+    url: https://www.burlington.ca/media/1ihjldlc/2024-city-of-burlington-financial-statement.pdf
+  - entity: City of Burlington
+    year: 2024
+    kind: BUDGET
+    url: https://www.burlington.ca/media/iy0lkmjv/2024-approved-budget-book-00-complete.pdf
+  - entity: City of Burlington
+    year: 2025
+    kind: BUDGET
+    url: https://www.burlington.ca/media/ty3pebqa/2025-approved-budget-book-00-complete.pdf
+  - entity: Town of Oakville
+    year: 2022
+    kind: FS
+    url: https://www.oakville.ca/getmedia/7b09d288-3b8f-41a0-8bbd-37b943716d8b/town-hall-2022-financial-statement.pdf
+  - entity: Town of Oakville
+    year: 2023
+    kind: FS
+    url: https://www.oakville.ca/getmedia/ba67dc82-d84b-4370-b059-eaf2e5b4a37c/town-hall-financial-statement-2023.pdf
+  - entity: Town of Oakville
+    year: 2024
+    kind: FS
+    url: https://www.oakville.ca/getmedia/2fdb3789-a33d-442f-9cfc-4c444a88b281/town-hall-financial-statement-2024.pdf
+  - entity: Town of Oakville
+    year: 2024
+    kind: BUDGET
+    url: https://www.oakville.ca/getmedia/3a6c5625-00f0-4965-8a01-f31ce3693419/budget-adopted-2024-operating-capital-budget.pdf
+  - entity: Town of Oakville
+    year: 2025
+    kind: BUDGET
+    url: https://www.oakville.ca/getmedia/1910db9d-9e1e-41e1-ac03-d76065ea7906/budget-adopted-2025-budget-business-plans.pdf
+    note: adopted 2025 budget and business plans
+  - entity: City of St. Catharines
+    year: 2022
+    kind: FS
+    url: https://www.stcatharines.ca/media/nehklp2e/2022-combined-financial-statement-package.pdf
+    note: 2022 consolidated statements package (may include trust/other statements)
+  - entity: City of St. Catharines
+    year: 2023
+    kind: FS
+    url: https://www.stcatharines.ca/media/wwen4ejy/2023-city-of-st-catharines-financial-statements.pdf
+  - entity: City of St. Catharines
+    year: 2024
+    kind: FS
+    url: https://www.stcatharines.ca/media/pk3bzhge/2024-st-catharines-consolidated-audited-financial-statements.pdf
+  - entity: City of St. Catharines
+    year: 2024
+    kind: BUDGET
+    url: https://www.stcatharines.ca/media/lnwaloa5/2024-to-2026-multi-year-operating-budget.pdf
+    note: multi-year operating budget 2024-2026 (2024 approved)
+  - entity: City of St. Catharines
+    year: 2025
+    kind: BUDGET
+    url: https://www.stcatharines.ca/media/qbjfkfpa/2025-2026-operating-readopted-budget.pdf
+    note: 2025-2026 operating budget, re-adopted (2025)
+  - entity: City of Niagara Falls
+    year: 2022
+    kind: FS
+    url: https://niagarafalls.ca/media/szobyxi4/financial-statements-2022-accessible.pdf
+  - entity: City of Niagara Falls
+    year: 2023
+    kind: FS
+    url: https://niagarafalls.ca/media/duthe5tm/2023-city-of-niagara-falls-consolidated-financial-statements-aoda-version.pdf
+  - entity: City of Niagara Falls
+    year: 2024
+    kind: FS
+    url: https://niagarafalls.ca/media/n5zm1fae/2024-12-31-city-of-niagara-falls-aoda-fs-accessible.pdf
+  - entity: City of Niagara Falls
+    year: 2024
+    kind: BUDGET
+    url: https://niagarafalls.ca/media/iyblddcl/2024-operating-budget-comparison.pdf
+    note: Niagara Falls publishes operating budget summaries, not a full budget book
+  - entity: City of Niagara Falls
+    year: 2025
+    kind: BUDGET
+    url: https://niagarafalls.ca/media/etkisvzi/2025-operating-budget-summary.pdf
+    note: Niagara Falls publishes operating budget summaries, not a full budget book

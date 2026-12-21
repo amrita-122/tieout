@@ -5,7 +5,8 @@
  * plus whitelisted tokens: citation ids ([C3], [F1], [K2]) and the ⚠ marker. Markdown
  * images are removed outright and markdown links keep only their text, so nothing in an
  * explanation can make the browser fetch a remote URL. Real links (e.g. a filing's
- * source_url) go through `safeLink`, which allows only sec.gov and the app itself.
+ * source_url) go through `safeLink`, which allows only sec.gov, the four stage-7 municipal
+ * sites (ADR 0064) and the app itself.
  */
 
 export type Segment =
@@ -20,7 +21,14 @@ const TOKEN = /(\[(?:C|F|K)\d+\]|⚠)/g;
 const CITE_LIST = /\[((?:C|F|K)\d+(?:,\s*(?:C|F|K)\d+)+)\]/g; // "[F1, F2]" → "[F1][F2]"
 const CITE = /^\[(?:C|F|K)\d+\]$/;
 
-export const ALLOWED_HOSTS = ["sec.gov"];
+export const ALLOWED_HOSTS = [
+  "sec.gov",
+  // stage-7 municipalities (ADR 0064): statements and budget books
+  "burlington.ca",
+  "oakville.ca",
+  "stcatharines.ca",
+  "niagarafalls.ca",
+];
 
 export function cleanText(text: string): string {
   return text

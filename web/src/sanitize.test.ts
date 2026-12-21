@@ -41,6 +41,15 @@ describe("safeLink", () => {
       "https://www.sec.gov/Archives/edgar/data/1.htm",
     );
   });
+  it("allows the municipal sites (ADR 0064)", () => {
+    expect(safeLink("https://www.burlington.ca/media/x/2023-fs.pdf")).toBe(
+      "https://www.burlington.ca/media/x/2023-fs.pdf",
+    );
+    expect(safeLink("https://niagarafalls.ca/media/y.pdf")).toBe("https://niagarafalls.ca/media/y.pdf");
+    expect(safeLink("https://burlington.ca.evil.example/x")).toBeNull();
+    expect(safeLink("https://notoakville.ca/x")).toBeNull();
+    expect(safeLink("http://www.oakville.ca/x")).toBeNull();
+  });
   it("allows same-origin relative links", () => {
     expect(safeLink("/changes/3")).toBe("/changes/3");
   });

@@ -4,7 +4,7 @@ Live build plan. Stage order follows [ADR 0008](decisions/0008-stage-order-repor
 
 Each task is ticked only when its check passes. Anything that hits the decision gate in CLAUDE.md goes to OPEN_QUESTIONS first.
 
-**Current stage:** 6 done; stage 7 (Ontario FIR) not started. Stages 1–3, 5 and 6 are done; stage 4 is open only for the risk-factor scores (ADR 0054).
+**Current stage:** 8 (Deploy), not started. Stages 1–3 and 5–7 are done; stage 4 is open only for the risk-factor scores (ADR 0054).
 
 ## Stage 1 — Eval harness + naive baseline
 Status: **done** (2026-12-07). Row 1 is in `evals/ABLATION.md`.
@@ -228,34 +228,34 @@ Status: **done** (2026-12-20). Branch `stage-6-chat-mcp`, cut from `stage-5-prod
 **Done when:** chat correctness is reported on test, and the MCP tools are usable from Claude Desktop. ✅ both (run 91; user confirmed Claude Desktop).
 
 ## Stage 7 — Municipal stage (Ontario FIR)
-Status: not started
+Status: **done** (2026-12-20). Branch `stage-7-municipal`, cut from `stage-6-chat-mcp`. Decisions: ADRs 0060–0069.
 
-- [ ] FIR loader as a second facts source (schedule + line provenance).
-- [ ] Pick 3–5 municipalities. The user approves the list.
-- [ ] Ingest their budget books and audited statements.
-- [ ] Handle department renames between years.
+- [x] FIR loader as a second facts source (schedule + line provenance). `facts/fir.py` (fetch + load), FIR SLCs in the alias map (6 shared concepts + 23 municipal-only), `get_fact` per entity type; 111 facts/year × 2022–2024, re-run writes 0. Spot-check against the audited statements comes with step 2.
+- [x] Pick 3–5 municipalities. The user approves the list: Burlington, Oakville, St. Catharines, Niagara Falls (ADR 0060); FIR 2022–2024 (ADR 0061).
+- [x] Ingest their budget books and audited statements: 20 PDFs (12 audited statements 2022–2024, 8 budget books 2024–2025), 2,569 pages, into struct-v1 and naive-all-v1 (`ingest/municipal.py`, `evals/municipal/sources.yaml`).
+- [x] Handle department renames between years. Map: 19 entries (`evals/municipal/departments.yaml`), all confirmed by the user. Retrieval toggle `retrieval.department_aliases` (ADR 0069, query-side, default off). Check of 55 probes (`evals/municipal/RENAMES.md`): name hit@5 0.818 → 0.855, page hit@5 0.255 → 0.291, $0.0001.
 - [ ] Municipal eval set:
-  - [ ] numeric questions generated from FIR
-  - [ ] about 30 hand-written narrative questions
-- [ ] Second eval table.
+  - [x] numeric questions generated from FIR: 60 (15 per city: 8 value, 4 YoY, 3 ratio; seeded; a city short of a template is topped up with value items), each tied out to the audited statements within the gold's precision (`evals/municipal/numeric.jsonl`, FIR_TIEOUT.md).
+  - [x] about 30 hand-written narrative questions: 30 drafted by Claude from the documents (ADR 0063), all 30 approved by the user on /label (no edits); `narrative.jsonl`. Split locked 2026-12-20 (45 dev / 45 test, 15 narrative each; sha in LOCKED_TEST.md with both question files).
+- [x] Second eval table: evals/ABLATION.md › Municipal (transfer). Test (n = 45): naive 0.556 correct; facts_verifier_final as is 0.133; chat_agent as is 0.289; with the municipal toggle (ADR 0068) both 0.933, faithfulness 0.892 / 0.746 (FinanceBench test 0.733 / 0.747, faith 0.877 / 0.873).
 
 **Done when:** the second eval table shows transfer to public-sector finance.
 
 ## Stage 8 — Deploy
-Status: not started
+Status: in progress (README done; deploy and demo video need approval)
 
 - [ ] Render deploy for a fast public link (needs approval; costs money).
 - [ ] AWS:
   - [ ] ECS Fargate, RDS + pgvector (confirm pgvector ≥ 0.8 for iterative scans, ADR 0033)
   - [ ] S3, Secrets Manager, EventBridge, CloudWatch
   - [ ] IaC in `infra/`
-- [ ] README:
-  - [ ] ablation tables
-  - [ ] change-detection and safety metrics
-  - [ ] cost and latency
-  - [ ] a "where it still fails" section
-  - [ ] FinanceBench licence note
-  - [ ] SYNTHETIC labels
+- [x] README:
+  - [x] ablation tables
+  - [x] change-detection and safety metrics
+  - [x] cost and latency
+  - [x] a "where it still fails" section
+  - [x] FinanceBench licence note
+  - [x] SYNTHETIC labels
 - [ ] 60-second demo video.
 
 **Done when:** there is a live link and a demo video, and the README is complete.
@@ -268,6 +268,18 @@ Status: not started
 
 ## Session log
 <!-- newest first: YYYY-MM-DD — what was done — result/metric -->
+- 2026-12-20 — Stage 8 README: status, municipal transfer table, chat-agent row, architecture diagram (no planned boxes left), component table, roadmap, weak spots, ADR list through 0070, SYNTHETIC wording. $0. Run log 96–115 committed.
+- 2026-12-20 — Municipal weak spots, fixes 1–3 (ADR 0070; user approved, ≈ $3.53 spent). FIR facts labelled FIR (12 → 0 "XBRL" answers on dev); faithfulness judge context v2 (source + note); municipal agent cites FIR facts without source remarks; approximate CAD evidence in change reports (highlighted sides 38 → 61 of 202, 23 approx). Dev 112/113, test 114/115: faithfulness agent 0.746 → 0.903, plain 0.892 → 0.917 (v2); correct 0.933 → 0.889 in both (CIs overlap; dev flips mixed, incl. one new hedge-abstain). FinanceBench faithfulness stays v1 (re-scoring ≈ $2–3, not done).
+- 2026-12-20 — Stage 7 closed. Department renames in retrieval: ADR 0069 toggle (query-side variants from the confirmed map, off by default); `evals/renames.py`, 55 probes both directions, retrieval-only: name hit@5 0.818 → 0.855, page hit@5 0.255 → 0.291 (Burlington Engineering/Finance got worse), $0.0001. Done-when met: the second eval table (ABLATION.md › Municipal (transfer)) shows transfer with the municipal toggle (0.933 correct on test). Stage-7 spend ≈ $4.40 of $5. Tests 376 passed.
+- 2026-12-20 — User confirmed all 19 department-rename entries. The map is live for `names_for` (e.g. Development Services ↔ Planning Services ↔ Planning and Development). Using it in retrieval would be a new technique with no questions in the locked set that exercise it; left for the user to decide.
+- 2026-12-20 — Second eval table. Credits added; dev runs 104–106, test runs 107–111 (locked split, aggregates only, no test failures read). Test correct: naive 0.556, final as is 0.133 (abstain 0.844, SEC-only scope gate), agent as is 0.289, final + municipal 0.933 (numeric 0.967, faithfulness 0.892, page R@5 0.833), agent + municipal 0.933 (numeric 1.000, faithfulness 0.746, page R@5 0.900). Where it fails (dev): scope gate, two-part narrative answers, a budget-book table never retrieved, a wrong-year note, "XBRL-tagged" wording for FIR facts, the agent's faithfulness on FIR-vs-printed rounding. Municipal change reports built for the 8 FS pairs (101 lines, $0; about 1 side in 5 highlighted); watchlist → report → evidence served by the API. Stage-7 spend ≈ $4.40 of $5. Open: the department rename map (19 entries, all suggested; user to confirm) and its use in retrieval.
+- 2026-12-20 — Municipal toggle + dev runs (stopped: Anthropic credit balance too low). Smokes 97–99 (as-is): router/agent SEC-only, 3/5 refused as out of scope → OPEN_QUESTIONS #51, user chose B → ADR 0068 (`municipal: true`; SEC prompts/schemas byte-identical, fingerprint test). Smokes 100/101 (toggle): 5/5 each. Full dev (45 q): run 102 naive-municipal page R@5 0.733 (narrative 15), numeric 0.567, correct 0.600, abstain 0.289, $0.137; run 103 facts-verifier-final as-is (no faithfulness) page R@5 0.267, numeric 0.167, correct 0.178, abstain 0.800, $0.140. chat-agent, facts-verifier-final-municipal and chat-agent-municipal dev runs failed on the first call (HTTP 400 credit balance); nothing partial was logged. Stage-7 spend ≈ $0.55 of $5. Remaining ≈ $3.4 (3 dev + 5 test runs).
+- 2026-12-20 — Municipal eval set locked. User reviewed the 30 narrative drafts on /label: 30 approved, 0 edited, 0 rejected (page images for municipal docs fixed first: the renderer did not know data/raw/municipal). `narrative.jsonl` written; split 45/45 stratified by type × city (dev: 17 value / 8 YoY / 5 ratio / 15 narrative; test: 18 / 8 / 4 / 15), sha `e509748e…` + numeric/narrative file hashes in LOCKED_TEST.md, test_split_locked covers them. Department map still all `suggested`.
+- 2026-12-20 — Budget books in. Docling parse of the 8 books finished (Burlington 2024 took 88 min, the rest 5 s–6 min). Ingested into struct-v1: 1,979 pages, 6,438 chunks, $0.0214 embeddings; hidden-text scan quarantined 87 units in OAKVILLE_2025_BUDGET (invisible "test" strings) and 4 in BURLINGTON_2025_BUDGET (OPEN_QUESTIONS #50, no cited page affected). naive-all-v1 = naive-v1 clone (25,061 chunks) + 3,210 PyMuPDF chunks of the 20 municipal PDFs, $0.0197. Stage-7 spend so far ≈ $0.045. Label page note: a Dec-19 API on :8014 served old code (422 on the narrative sheet); review runs on :8015/:5177.
+- 2026-12-20 — Stage 7 eval set + change reports, $0. Numeric set written: 60 FIR questions; FIR-vs-statements tie-out 166/333 values printed (50%; totals mostly tie, functional lines/taxation/user fees rarely; St. Catharines revenue/expenses never) → `evals/municipal/FIR_TIEOUT.md`. St. Catharines had no ratio and 6 YoY candidates, so its 15 are topped up with value items (pools never looked at system output). Narrative: 30 drafts (18 statement notes, 12 budget books; numbers checked against the cited PDF page by code) on `evals/municipal/narrative_sheet.csv`, reviewed on `/label` › Municipal narrative (approve/edit/reject; `more_pages` for two-document answers); `municipal narrative --write` freezes approved/edited rows with 0-based evidence pages; `split` refuses until then. Change reports: FS pairs like 10-K (8 municipal pairs), FIR concepts by entity type, facts accession from linked FIR facts, CAD materiality floor $1M (implementation constant like the USD $10M one), municipal label words for evidence lookup only when unit is CAD; SEC paths unchanged (16 ADR-0035 pairs, change tests green). Dry run FY2024: 10–15 material lines per city; most evidence sides unhighlighted because FIR exact values differ from the printed thousands by more than ±$500 (for the "where it fails" note). Department rename map: 19 suggested entries (`evals/municipal/departments.yaml`, `changes/departments.py`): Oakville 2024→2025 merge/split/rename confirmed from program pages; Burlington moved from 39 services to ~20 departments (14 entries, mostly name-based); St. Catharines none; Niagara Falls one expense line. Only `confirmed` entries are used. Budget-book Docling parse still running (~12 s/page). Tests 370 passed.
+- 2026-12-20 — FIR loader. EFIS "data by year" zips 2022–2024 (one UTF-8 CSV each, ≈ 200 MB, all municipalities) kept under their retrieval date in `data/raw/fir/` with a manifest (the site re-publishes years as returns are updated). MUNIDs: Oakville 24001, Burlington 24002, Niagara Falls 26043, St Catharines 26053 (name checked on load). Only numeric rows for mapped SLCs are read; text rows (treasurer names, emails) never enter the DB. Facts per ADR 0065; a newer return update replaces a value, older never does. Concepts: FIR tags on Revenue, InterestExpense, D&A, TotalLiabilities, Cash, LongTermDebt; 23 municipal-only concepts in `MUNICIPAL_CONCEPTS` (kept out of `CONCEPTS`, so router/chat prompts are unchanged for FinanceBench). `fiscal_period_end` reads FIR calendar years; entity aliases for the bare city names. 111 facts/year (social housing is regional; Burlington reports no social services). Checks: surplus = revenue − expenses and NFA = FA − liabilities in 10/12 returns; Oakville 2022 (−$2,989) and St Catharines 2022 ($258,603) surplus differs from revenue − expenses as filed. $0. 346 tests pass.
+- 2026-12-20 — Agent improvements (user: fixes 1–3, one dev run; test once at the end of the project). Batched calculator, instructions to use the question's own definition and to give a figure found in a note, cap 6 → 8. Dev run 95: 0.800 (run 90: 0.787), within noise; cap hits 3 → 1. Found on dev: the verifier read "3M" as 3 million and rejected correct 3M answers; fixed with a test (a6085b8), not yet re-measured; affects the plain pipeline too. Stage spend $3.32 of $4.
+- 2026-12-20 — Stage 7 planned (est. ≈ $3.50 API, cap $5). Branch `stage-7-municipal`. User decisions → ADRs 0060 (4 Halton/Niagara cities), 0061 (FIR 2022–2024), 0062 ($5 cap, faithfulness on test), 0063 (Claude drafts narrative Qs, user reviews). #46–#49 answered → ADRs 0064–0067 (hosts in fetch + UI allowlists, FIR in existing columns, eval set as drafted, 3 table configs).
 - 2026-12-20 — Dev run 96 after the 3M verifier fix: correct 0.827 (run 95: 0.800, run 90: 0.787), abstained 0.053, numeric 0.923 with no verifier drop. Stage spend $3.78 of $4. Test run held until the end of the project (user). Note: the 3M fix and the run-95 notes were first committed on `stage-7-municipal` (another session switched the shared checkout) and cherry-picked here; run 96 is logged with git SHA e4ad51e-dirty (that checkout), with the agent and verifier code of 4004d39.
 - 2026-12-20 — Agent improvements (user: fixes 1–3, one dev run; test once at the end of the project). Batched calculator, instructions to use the question's own definition and to give a figure found in a note, cap 6 → 8. Dev run 95: 0.800 (run 90: 0.787), within noise; cap hits 3 → 1. Found on dev: the verifier read "3M" as 3 million and rejected correct 3M answers; fixed with a test (4004d39), re-measured in run 96; affects the plain pipeline too. Stage spend $3.32 of $4.
 - 2026-12-20 — #45 answered: offer both (ADR 0059). Red-team harness and `leak answers` take `--config`; the agent puts forced attack chunks first in every search. Agent: red team all-on 0/40 e2e, 0/40 forced (plain 0.05 / 0.10); ACL answer probes 0/18. `/ask` gained `mode` (plain default / agent), echoed in the answer and the log; chat tab switch with each mode's test result. MCP confirmed working from Claude Desktop by the user. Stage spend $2.84 of $4.

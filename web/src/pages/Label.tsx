@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { api, type LabelRow, type LabelSheetName } from "../api";
 
-/** Local labelling page for the stage-4 eval sheets (evals/changes/README.md).
- * Saves straight into the CSVs. Shows no detector output, so it can't bias the labels. */
+/** Local labelling page for the eval sheets: the stage-4 change sheets
+ * (evals/changes/README.md) and the stage-7 municipal narrative drafts (ADR 0063).
+ * Saves straight into the CSVs. Shows no system output, so it can't bias the labels. */
 export function Label() {
   const [sheet, setSheet] = useState<LabelSheetName>("numeric");
   const [rows, setRows] = useState<LabelRow[] | null>(null);
@@ -54,7 +55,7 @@ export function Label() {
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if ((e.target as HTMLElement).tagName === "INPUT") return;
+      if (["INPUT", "TEXTAREA"].includes((e.target as HTMLElement).tagName)) return;
       if (e.key === "ArrowRight") go(1);
       else if (e.key === "ArrowLeft") go(-1);
       else if (e.key === "u") nextOpen();
@@ -70,7 +71,7 @@ export function Label() {
 
   return (
     <>
-      <h1>Label the change eval set</h1>
+      <h1>{sheet === "narrative" ? "Review the municipal narrative questions" : "Label the change eval set"}</h1>
       <p className="muted">
         Instructions: <code>evals/changes/README.md</code>. Every click saves to the CSV.
         Keys: ← → move, <kbd>u</kbd> next unlabelled
@@ -88,6 +89,9 @@ export function Label() {
         <button className={sheet === "risk" ? "on" : ""} onClick={() => setSheet("risk")}>
           Risk factors
         </button>
+        <button className={sheet === "narrative" ? "on" : ""} onClick={() => setSheet("narrative")}>
+          Municipal narrative
+        </button>
         <span className="spacer" />
         <strong>
           {nDone} / {rows.length} done
@@ -101,14 +105,25 @@ export function Label() {
       </div>
       {error ? <p className="error">{error}</p> : null}
       <p>
-        <span className="muted">{row.split} · </span>
-        <strong>{row.pair.replace("__vs__", "  vs  ")}</strong>
+        {sheet === "narrative" ? (
+          <>
+            <span className="muted">{row.id} · </span>
+            <strong>{row.entity}</strong>
+          </>
+        ) : (
+          <>
+            <span className="muted">{row.split} · </span>
+            <strong>{row.pair.replace("__vs__", "  vs  ")}</strong>
+          </>
+        )}
         {row._done === "True" ? <span className="badge ok"> ✓ done</span> : null}
       </p>
       {sheet === "numeric" ? (
         <NumericRow key={`n${idx}`} row={row} save={save} />
-      ) : (
+      ) : sheet === "risk" ? (
         <RiskRow key={`r${idx}`} row={row} save={save} />
+      ) : (
+        <NarrativeRow key={`q${idx}`} row={row} save={save} />
       )}
     </>
   );
@@ -141,7 +156,7 @@ function NumericRow({ row, save }: { row: LabelRow; save: (v: Record<string, str
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if ((e.target as HTMLElement).tagName === "INPUT") return;
+      if (["INPUT", "TEXTAREA"].includes((e.target as HTMLElement).tagName)) return;
       if (e.key === "o") set(k, "ok");
       else if (e.key === "n") set(k, "na");
     };
@@ -295,6 +310,81 @@ function RiskRow({ row, save }: { row: LabelRow; save: (v: Record<string, string
         </div>
       </div>
     </>
+  );
+}
+
+/** One drafted question: approve it, reject it, or edit it (fill only what changes). */
+function NarrativeRow({ row, save }: { row: LabelRow; save: (v: Record<string, string>) => void }) {
+  const d = row.decision;
+  const page = row.page_final || row.pdf_page;
+  return (
+    <div className="label-grid">
+      <div>
+        <p className="muted">Question (draft)</p>
+        <h2>{row.question}</h2>
+        <p className="muted">Gold answer (draft)</p>
+        <p>{row.draft_answer}</p>
+        <p className="muted">
+          Evidence: {row.doc_title}, PDF page {row.pdf_page}
+          {row.page_final ? ` → your page ${row.page_final}` : ""}
+          {row.more_pages ? ` · also ${row.more_pages.replaceAll(";", ", ")} (not shown)` : ""}
+        </p>
+        <div className="label-actions">
+          {(["approve", "edit", "reject"] as const).map((c) => (
+            <button key={c} className={d === c ? "on" : ""} onClick={() => save({ decision: c })}>
+              {c}
+            </button>
+          ))}
+        </div>
+        {d === "edit" ? (
+          <>
+            <p className="muted">Fill only what changes; blank keeps the draft. Saved on leaving a box.</p>
+            <EditField label="question" field="question_final" row={row} save={save} />
+            <EditField label="gold answer" field="answer_final" row={row} save={save} long />
+            <EditField label="PDF page" field="page_final" row={row} save={save} />
+          </>
+        ) : null}
+        <EditField label="note" field="note" row={row} save={save} />
+      </div>
+      <div>
+        <PageImg title={row.doc_title} page={page} />
+      </div>
+    </div>
+  );
+}
+
+function EditField({
+  label,
+  field,
+  row,
+  save,
+  long,
+}: {
+  label: string;
+  field: string;
+  row: LabelRow;
+  save: (v: Record<string, string>) => void;
+  long?: boolean;
+}) {
+  const onBlur = (v: string) => v !== row[field] && save({ [field]: v });
+  return (
+    <label className="muted" style={{ display: "block" }}>
+      {label}{" "}
+      {long ? (
+        <textarea
+          defaultValue={row[field]}
+          onBlur={(e) => onBlur(e.target.value)}
+          rows={4}
+          style={{ width: "100%" }}
+        />
+      ) : (
+        <input
+          defaultValue={row[field]}
+          onBlur={(e) => onBlur(e.target.value)}
+          style={{ width: "100%" }}
+        />
+      )}
+    </label>
   );
 }
 

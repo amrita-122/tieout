@@ -5,6 +5,12 @@ Format: the problem, the options, Claude's recommendation, the stage where it bl
 
 ## Open
 
+- **#50. Hidden-text scan drops a whole municipal table (stage 7; guardrail, no change made).** The `hidden_tiny` rule (< 2 pt text, ADR 0045) quarantines the *whole unit* that contains a matching span. In OAKVILLE_2022_FS page 7 a stray tiny fragment ("331,087375") sits inside the Statement of Operations table, so the whole table is out of the index (plus 2 note sentences in OAKVILLE_2023_FS). The same 2022 figures are still printed as comparatives in OAKVILLE_2023_FS, so 2022 questions stay answerable. Budget books add more: OAKVILLE_2025_BUDGET has invisible "test" strings on its program pages (e.g. the Vision/Mission and services pages), so 87 units on 50 pages are quarantined; BURLINGTON_2025_BUDGET loses 4 reserve tables on p. 29. No narrative question cites an affected page. Totals across the 20 documents: Oakville 2022 FS 1 table, Oakville 2023 FS 2 sentences, Oakville 2025 budget 87 units, Burlington 2025 budget 4 units. Kept as approved for now (option A); options B (strip only the span, red-team re-run ≈ $0.50) and C (scan off for municipal docs) stay open.
+  - *Option A (current):* keep unit-level quarantine; report it as a known false positive in the municipal results.
+  - *Option B:* strip only the matched tiny span and keep the rest of the unit. Changes a measured defense, so the red-team set would need a re-run (≈ $0.50).
+  - *Option C:* scan off for the municipal corpus, as for the FinanceBench batch.
+  **Recommendation:** A for stage 7 (no rule change mid-stage); consider B with red-team v2.
+
 - **#40. CI eval gate (stage 5; "CI fails on regression").** `.github/workflows/ci.yml` runs lint, types, migrations, all tests (incl. the ACL leak tests) and the web checks, with no secrets. A dev-subset eval gate needs ANTHROPIC_API_KEY and OPENAI_API_KEY as GitHub repo secrets. It would cost ≈ $0.01–0.03 per CI run, for retrieval-only page R@5 on a fixed 15-question dev subset plus the guardrail rules. It also needs a CI database with the corpus. Options:
   - A. Retrieval-only gate on a small fixture index built in CI (≈ $0.01/run for query embeddings; OpenAI secret only).
   - B. Gate against a hosted DB snapshot (needs a paid resource).
@@ -39,6 +45,17 @@ Not decided; parked by the user on 2026-12-15. Each needs the user's approval (a
   - *Do first (free, dev only):* check the 17 gold-in-context abstentions: strict cite-or-abstain prompt vs broken table chunks (e.g. PAYPAL_2022_10K p.61 balance-sheet chunk has "Current liabilities:" with no line items) vs the model. Fixing chunks or the prompt may be cheaper than Opus.
 
 ## Resolved
+
+- **#51. Router/agent SEC-only on municipal questions** → user chose **B** (municipal toggle + as-is rows; faithfulness on toggle rows only): ADR 0068.
+
+- **#46 Stage-7 hosts** → fetch + UI link allowlists. Decided 2026-12-20, [ADR 0064](decisions/0064-stage-7-hosts.md).
+- **#47 FIR facts columns** → existing columns, no migration. Decided 2026-12-20, [ADR 0065](decisions/0065-fir-facts-columns.md).
+- **#48 Municipal eval set** → approved as drafted. Decided 2026-12-20, [ADR 0066](decisions/0066-municipal-eval-set.md).
+- **#49 Municipal table configs** → naive, final stack, chat agent. Decided 2026-12-20, [ADR 0067](decisions/0067-municipal-table-configs.md).
+- **Stage-7 municipalities** → Burlington, Oakville, St. Catharines, Niagara Falls. Decided 2026-12-20, [ADR 0060](decisions/0060-stage-7-municipalities.md).
+- **Stage-7 years** → FIR 2022–2024; audited statements 2022–2024; budget books 2024–2025. Decided 2026-12-20, [ADR 0061](decisions/0061-stage-7-years.md).
+- **Stage-7 spend** → $5 hard cap, one batch, faithfulness on test. Decided 2026-12-20, [ADR 0062](decisions/0062-stage-7-spend.md).
+- **Narrative questions** → Claude drafts, user reviews each on /label. Decided 2026-12-20, [ADR 0063](decisions/0063-narrative-questions-drafted.md).
 
 - **#45 Chat: pipeline or agent** → both, chosen per request (default pipeline), after the red-team and leak probes on the agent (0/40, 0/40, 0/18). Decided 2026-12-20, [ADR 0059](decisions/0059-chat-mode-toggle.md).
 - **#41 MCP setup** → stdio, local only; add the `mcp` dependency. Decided 2026-12-19, [ADR 0055](decisions/0055-mcp-stdio-local.md).

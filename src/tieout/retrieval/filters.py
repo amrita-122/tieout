@@ -25,6 +25,11 @@ ALIASES: dict[str, tuple[str, ...]] = {
     "AMD": ("Advanced Micro Devices",),
     "Block": ("Square",),
     "3M": ("Minnesota Mining",),
+    # stage 7 municipalities (ADR 0060): the bare place name
+    "City of Burlington": ("Burlington",),
+    "Town of Oakville": ("Oakville",),
+    "City of St. Catharines": ("St. Catharines", "St Catharines", "Saint Catharines"),
+    "City of Niagara Falls": ("Niagara Falls",),
 }
 CASE_SENSITIVE = {"Block", "Square", "Coke"}
 _SUFFIX = re.compile(r"\b(?:corporation|corp|incorporated|inc|company|co|plc|ltd|the)\b")

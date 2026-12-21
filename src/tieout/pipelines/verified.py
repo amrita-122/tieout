@@ -139,7 +139,7 @@ class VerifiedPipeline(RagPipeline):
             return ""
         lines = [
             f"[{f.id}] {f.entity} {f.concept} {f.period}: {_fmt_value(f.value, f.unit)} "
-            f"(XBRL {f.tag}, {f.form} {f.accession_no})"
+            f"({f.source} {f.tag}, {f.form} {f.accession_no})"
             for f in facts
         ]
         lines += [f"[{k.id}] {k.formula}" for k in calcs]
@@ -174,12 +174,15 @@ class VerifiedPipeline(RagPipeline):
         texts = [question, *plan.sub_questions[:4]]
         table = bool(self.router_cfg.get("table_search")) and plan.route != "narrative"
         kind = self.rc.get("query_transform", "none")
+        dept = self.department_variants(question)  # ADR 0069; [] unless the toggle is on
+        if dept:
+            info["department_variants"] = dept
         if kind == "none":
-            return Transformed(texts, texts, table_search=table)
+            return Transformed(texts + dept, texts + dept, table_search=table)
         model = self.rc.get("transform_model", gc["model"])
         base = transform(question, kind, self.llm, model, meter or self.meter)
         info["transform"] = base.detail
-        subs = [t for t in plan.sub_questions[:4] if t not in base.dense_texts]
+        subs = [t for t in plan.sub_questions[:4] + dept if t not in base.dense_texts]
         return Transformed(
             base.dense_texts + subs,
             base.lexical_texts + subs,
@@ -203,7 +206,13 @@ class VerifiedPipeline(RagPipeline):
         t0 = time.perf_counter()
         with trace.span("route", input=question) as sp:
             plan, rinfo = (
-                route(question, self.llm, self.router_cfg.get("model", gc["model"]), self.meter)
+                route(
+                    question,
+                    self.llm,
+                    self.router_cfg.get("model", gc["model"]),
+                    self.meter,
+                    municipal=self.municipal(question),
+                )
                 if self.router_cfg.get("enabled")
                 else (Plan(route="narrative"), {})
             )

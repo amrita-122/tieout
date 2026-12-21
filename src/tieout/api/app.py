@@ -423,6 +423,8 @@ def change_evidence(change_id: int, s: DB, sc: Scopes) -> Evidence:
         )
     ent = s.get(EntityRow, c.entity_id)
     detail = {k: v for k, v in (c.meta or {}).items() if k != "investigator"}
+    # ADR 0070: the highlighted figure equals the FIR value within rounding, not exactly
+    detail["approx"] = {side: bool((ev.get(side) or {}).get("approx")) for side in ("old", "new")}
     detail["investigator"] = (
         {
             k: inv.get(k)

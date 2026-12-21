@@ -47,6 +47,12 @@ class FactRef(BaseModel):
     form: str | None = None
     filed_date: str | None = None
 
+    @property
+    def source(self) -> str:
+        """The fact's official source: "FIR" (Ontario Financial Information Return,
+        ADR 0065) or "XBRL" (SEC filings). Shown to the model next to the tag."""
+        return "FIR" if self.form == "FIR" else "XBRL"
+
 
 class CalcRef(BaseModel):
     id: str = Field(pattern=r"^K\d+$")

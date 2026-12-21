@@ -35,6 +35,27 @@ class _Faith(BaseModel):
     claims: list[_FaithClaim] = Field(default_factory=list)
 
 
+# v2 (ADR 0070): each fact line also names its source (XBRL or FIR, tag, accession) and
+# the concept's note, so claims about where a figure comes from can be checked. Rows
+# scored before v2 have no `judge.faithfulness_context` in their logged config.
+FAITH_CONTEXT = "v2"
+
+
+def _fact_line(f: dict[str, Any]) -> str:
+    from tieout.facts.aliases import all_concepts
+
+    c = all_concepts().get(f["concept"])
+    src = "FIR" if f.get("form") == "FIR" else "XBRL"
+    ref = ", ".join(x for x in (f.get("tag"), f.get("accession_no")) if x)
+    extra = [f"source: {src}" + (f" {ref}" if ref else "")]
+    if c is not None and c.note:
+        extra.append(f"{f['concept']}: {c.note}")
+    return (
+        f"[{f['id']}] {f['entity']} {f['concept']} {f['period']}: {f['value']} {f['unit']} "
+        f"({'; '.join(extra)})"
+    )
+
+
 def context_text(retrieved: list[dict[str, Any]] | list[Any], info: dict[str, Any]) -> str:
     """The context the pipeline showed: facts/calculations block + retrieved excerpts."""
     parts = []
@@ -42,10 +63,7 @@ def context_text(retrieved: list[dict[str, Any]] | list[Any], info: dict[str, An
     facts = ans.get("facts") or []
     calcs = ans.get("calculations") or []
     if facts or calcs:
-        lines = [
-            f"[{f['id']}] {f['entity']} {f['concept']} {f['period']}: {f['value']} {f['unit']}"
-            for f in facts
-        ]
+        lines = [_fact_line(f) for f in facts]
         lines += [f"[{k['id']}] {k['formula']}" for k in calcs]
         parts.append("<facts>\n" + "\n".join(lines) + "\n</facts>")
     for i, c in enumerate(retrieved, 1):

@@ -51,6 +51,40 @@ LABEL_WORDS: dict[str, tuple[str, ...]] = {
     "LongTermDebtNoncurrent": ("long-term debt", "long term debt"),
     "SharesOutstanding": ("shares",),
 }
+# Municipal statements (unit CAD, stage 7): their own line wording ("Amortization",
+# "Accumulated surplus"); kept apart so SEC matching is unchanged.
+MUNICIPAL_LABEL_WORDS: dict[str, tuple[str, ...]] = {
+    "Revenue": ("revenue",),
+    "TotalExpenses": ("expense",),
+    "AnnualSurplus": ("surplus",),
+    "AccumulatedSurplus": ("accumulated surplus",),
+    "TotalFinancialAssets": ("financial assets",),
+    "NetFinancialAssets": ("net financial assets", "net debt"),
+    "TangibleCapitalAssets": ("tangible capital assets",),
+    "TangibleCapitalAssetAdditions": ("acquisition", "addition", "tangible capital"),
+    "PropertyTaxation": ("taxation", "property tax"),
+    "TaxationOwnPurposes": ("taxation",),
+    "UserFees": ("user fee", "user charge", "fees"),
+    "ConditionalGrants": ("grant", "government transfer"),
+    "InvestmentIncome": ("investment", "interest"),
+    "SalariesWagesBenefits": ("salaries", "wages"),
+    "ContractedServices": ("contracted",),
+    "InterestExpense": ("interest",),
+    "DepreciationAndAmortization": ("amortization",),
+    "TotalLiabilities": ("liabilities",),
+    "CashAndEquivalents": ("cash",),
+    "LongTermDebt": ("long-term", "long term", "debt"),
+    "GeneralGovernmentExpenses": ("general government",),
+    "ProtectionServicesExpenses": ("protection",),
+    "TransportationServicesExpenses": ("transportation",),
+    "EnvironmentalServicesExpenses": ("environmental",),
+    "HealthServicesExpenses": ("health",),
+    "SocialFamilyServicesExpenses": ("social", "family"),
+    "SocialHousingExpenses": ("housing",),
+    "RecreationCulturalExpenses": ("recreation",),
+    "PlanningDevelopmentExpenses": ("planning",),
+}
+CURRENCIES = ("USD", "CAD")
 _CELL = re.compile(r"^\(?-?\$?\s*\(?(\d{1,3}(?:,\d{3})+|\d+)(\.\d+)?\)?$")
 _SCALES = (Decimal(10) ** 6, Decimal(10) ** 3, Decimal(1), Decimal(10) ** 9)
 
@@ -64,6 +98,7 @@ class Located:
     scale: Decimal
     label_match: bool
     uid: int | None = None
+    approx: bool = False  # CAD only: matches FIR within rounding, not to the dollar (ADR 0070)
 
 
 def parse_cell(cell: str) -> tuple[Decimal, int] | None:
@@ -110,7 +145,7 @@ def locate(
     target = abs(value)
     if target == 0:
         return None
-    words = LABEL_WORDS.get(concept, ())
+    words = (MUNICIPAL_LABEL_WORDS if unit == "CAD" else LABEL_WORDS).get(concept, ())
     best: tuple[tuple[int, int, int], Located] | None = None
     for u in units:
         if u.get("kind") != "table":
@@ -148,7 +183,59 @@ def locate(
                         best = (key, loc)
     if best is not None:
         return best[1]
-    return _locate_in_text(units, target, words, unit)
+    hit = _locate_in_text(units, target, words, unit)
+    if hit is None and unit == "CAD" and words:
+        hit = _locate_approx(units, target, words)
+    return hit
+
+
+def fir_rounding(v: Decimal) -> Decimal:
+    """Half a unit of the 4th significant figure, in dollars (at least $500): how far a
+    printed statement figure may sit from the FIR value and still be the same number.
+    The same precision as the municipal eval set's tie-out (evals/municipal.py)."""
+    m = abs(v) / Decimal(1_000_000)
+    decimals = max(0, 3 - m.adjusted()) if m else 0
+    return max(Decimal(1).scaleb(-decimals) / 2 * Decimal(1_000_000), Decimal(500))
+
+
+def _locate_approx(
+    units: list[dict[str, Any]], target: Decimal, words: tuple[str, ...]
+) -> Located | None:
+    """ADR 0070, municipal statements only: FIR's exact value often differs from the
+    printed thousands by more than rounding to the dollar (FIR adjustments). Accept a
+    table cell on a line whose label names the concept and that equals the value to 4
+    significant figures; the closest such cell wins, and the evidence says "approx"."""
+    tol = fir_rounding(target)
+    best: tuple[tuple[Decimal, int], Located] | None = None
+    for u in units:
+        if u.get("kind") != "table":
+            continue
+        meta = u.get("meta") or {}
+        for scale in _scales("CAD", meta):
+            for row in _rows(u.get("text", "")):
+                if not row or not any(w in row[0].lower() for w in words):
+                    continue
+                for cell in row[1:]:
+                    parsed = parse_cell(cell)
+                    if parsed is None or (parsed[1] == 0 and parsed[0] < 10):
+                        continue
+                    gap = abs(parsed[0] * scale - target)
+                    if gap > tol:
+                        continue
+                    key = (-gap, -int(u["page_no"]))
+                    loc = Located(
+                        page_no=int(u["page_no"]),
+                        boxes=[b for b in u.get("boxes", []) if b.get("page_no") == u["page_no"]],
+                        row_label=row[0],
+                        cell=cell,
+                        scale=scale,
+                        label_match=True,
+                        uid=u.get("uid"),
+                        approx=True,
+                    )
+                    if best is None or key > best[0]:
+                        best = (key, loc)
+    return best[1] if best else None
 
 
 def _locate_in_text(
@@ -156,8 +243,8 @@ def _locate_in_text(
 ) -> Located | None:
     """Fallback: a number in prose ("$0.9 billion") equal to the value within its rounding.
 
-    Only numbers written with a currency sign or scale word count for USD, so a bare
-    count or year can never stand in for an amount.
+    Only numbers written with a currency sign or scale word count for an amount (USD or
+    CAD), so a bare count or year can never stand in for one.
     """
     from tieout.verify.numeric import parse_numbers
 
@@ -167,7 +254,7 @@ def _locate_in_text(
             continue
         text = u.get("text") or ""
         for w in parse_numbers(text):
-            if w.percent or (unit == "USD" and not (w.currency or w.scale != 1)):
+            if w.percent or (unit in CURRENCIES and not (w.currency or w.scale != 1)):
                 continue
             if abs(abs(w.value) - target) > w.tolerance:
                 continue
