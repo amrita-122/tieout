@@ -43,8 +43,11 @@ FinanceBench, **locked test split (n = 75)**. Brackets are bootstrap 95% CIs. "C
 | + two-stage doc → page → chunk | **0.762** [0.67, 0.84] | 0.622 | 0.653 [0.55, 0.76] | $0.00054 | 6.1 s |
 | + context assembly (**final retrieval stack**) | 0.756 [0.66, 0.84] | 0.676 | 0.693 [0.59, 0.79] | $0.00071 | 27.0 s* |
 | **+ router, facts + calculator, claim verifier** | 0.756 [0.67, 0.84] | 0.676 → 0.649 | **0.733** [0.63, 0.83] | $0.00201 | 22.8 s |
+| Chat agent (tool loop, 6-call cap, same verifier; stage 6) | 0.732† | 0.784 → 0.703 | 0.747 [0.64, 0.84] | $0.00252 | 27.3 s |
 
 Measured and left out of the stack (decided on dev, ADR 0030): parent–child (test page R@5 0.407), FTS hybrid with RRF (0.500), BM25 hybrid (dev only), query rewrite, HyDE, decomposition, routing (dev only), and both bge rerankers (0.631 and 0.660).
+
+† Only the 41/75 questions where the agent chose to search. The agent vs the plain stack is not a real difference (McNemar p = 1.0).
 
 \* Same code and per-query cost as on dev, where p95 was 7.1 s. The slowdown was probably API latency during the run.
 
@@ -82,8 +85,8 @@ flowchart LR
     subgraph Sources
         FB[FinanceBench PDFs]
         XBRL[SEC XBRL<br/>company facts]
-        EDGAR[EDGAR new filings]:::planned
-        FIR[Ontario FIR]:::planned
+        EDGAR[EDGAR new filings]
+        FIR[Ontario FIR]
     end
 
     subgraph Ingestion
@@ -101,20 +104,20 @@ flowchart LR
         R[Retrieval engine]
         F[Facts tools<br/>get_fact · calculator]
         V[Claim verifier]
-        CD[Change detection]:::planned
+        CD[Change detection]
     end
 
     subgraph Surfaces
-        API[FastAPI + evidence UI]:::planned
-        CHAT[Chat tab]:::planned
-        MCP[MCP server]:::planned
+        API[FastAPI + evidence UI]
+        CHAT[Chat tab + agent]
+        MCP[MCP server]
     end
 
     FB --> P
     S --> DOCS
     XBRL --> FACTS
-    EDGAR -.-> P
-    FIR -.-> FACTS
+    EDGAR --> P
+    FIR --> FACTS
     DOCS --> R
     FACTS --> F
     R --> V
@@ -122,14 +125,12 @@ flowchart LR
     DOCS --> CD
     FACTS --> CD
     V --> API
-    CD -.-> API
-    V -.-> CHAT
-    V -.-> MCP
-
-    classDef planned stroke-dasharray: 5 5,color:#888
+    CD --> API
+    V --> CHAT
+    V --> MCP
 ```
 
-Dashed boxes are planned. Status per component:
+All boxes are built; deployment (stage 8) is next. Status per component:
 
 | Component | Status | Code |
 | --- | --- | --- |
@@ -291,7 +292,7 @@ uv run python -m tieout.evals.run --config configs/naive.yaml --split dev --limi
 uv run python -m tieout.evals.run --config configs/facts_verifier.yaml --split dev
 
 # Quality checks
-uv run pytest -q -p no:warnings   # about 300 tests; DB tests skip if Postgres is down
+uv run pytest -q -p no:warnings   # about 380 tests; DB tests skip if Postgres is down
 uv run ruff format src tests && uv run ruff check src tests && uv run mypy
 ```
 
@@ -407,6 +408,14 @@ Accepted decisions are recorded as ADRs in [docs/decisions/](docs/decisions/). T
 - [0027](docs/decisions/0027-verifier-warning-policy.md) Verifier ⚠ policy
 - [0030](docs/decisions/0030-stage-2-ablation-method.md) Stage-2 ablation method: tune on dev, keep only dev winners, one test row each
 - [0031](docs/decisions/0031-exact-query-cache.md) Exact query cache, no semantic layer
+- [0036](docs/decisions/0036-agent-measurement.md) Every agent is measured against a plain pipeline
+- [0044](docs/decisions/0044-acl-roles.md) / [0045](docs/decisions/0045-red-team-method.md) / [0046](docs/decisions/0046-advice-guardrail.md) ACL roles, red-team method, advice guardrail
+- [0055](docs/decisions/0055-mcp-stdio-local.md) MCP server over stdio only
+- [0058](docs/decisions/0058-chat-agent-eval-spend.md) Chat agent and its eval
+- [0065](docs/decisions/0065-fir-facts-columns.md) FIR as a second facts source in the existing columns
+- [0068](docs/decisions/0068-municipal-toggle.md) Municipal toggle (company prompts byte-identical)
+- [0069](docs/decisions/0069-department-aliases.md) Department renames in retrieval
+- [0070](docs/decisions/0070-municipal-quality-fixes.md) Municipal fixes: FIR labels, faithfulness context v2, approximate evidence
 
 ---
 
@@ -414,6 +423,6 @@ Accepted decisions are recorded as ADRs in [docs/decisions/](docs/decisions/). T
 
 - [FinanceBench](https://github.com/patronus-ai/financebench) (questions, answers and filing PDFs) is licensed **CC BY-NC 4.0**: non-commercial use, with attribution. TieOut uses it only as an evaluation benchmark.
 - SEC EDGAR data (XBRL company facts) is public. Requests follow SEC fair-access rules: a descriptive User-Agent, rate limiting and cached downloads.
-- Ontario FIR data (stage 7) is published under the Open Government Licence – Ontario.
-- Any synthetic "internal" documents, used for the ACL demo and leak eval, will be labelled **SYNTHETIC**. Planted prompt-injection documents never enter the clean benchmark corpus.
+- Ontario FIR data and municipal statements / budget books (stage 7) are public. FIR is published under the Open Government Licence – Ontario.
+- The synthetic "internal" documents used for the ACL demo and leak eval are labelled **SYNTHETIC**. Planted prompt-injection documents never enter the clean benchmark corpus.
 - TieOut does not give investment advice. Its guardrail refuses such requests.
