@@ -114,6 +114,8 @@ The second eval table. Is the stack tuned on FinanceBench any good on public-sec
 | chat_agent, as is | 109 | 0.267 [FB 0.400] | 0.333 [FB 0.703] | 0.289 [0.16–0.42] [FB 0.747] | – | 0.689 [FB 0.093] | 0.0012 | 20.5 |
 | **facts_verifier_final + municipal** | 110 | 0.833 | **0.967** | **0.933** [0.84–1.00] | **0.892** [FB 0.877] | 0.044 | 0.0017 | 16.4 |
 | **chat_agent + municipal** | 111 | **0.900** | **1.000** | **0.933** [0.84–1.00] | 0.746 [FB 0.873] | **0.022** | 0.0020 | 19.2 |
+| facts_verifier_final + municipal + ADR 0070 | 115 | 0.867 | 0.967 | 0.889 [0.80–0.98] | **0.917** (v2) | 0.067 | 0.0018 | 16.5 |
+| chat_agent + municipal + ADR 0070 | 114 | 0.767 | 0.967 | 0.889 [0.80–0.98] | **0.903** (v2) | 0.044 | 0.0024 | 22.0 |
 
 FinanceBench runs: naive 3, facts_verifier_final 65, chat_agent 91. Total spend for the stage-7 runs is ≈ $4.40, inside the $5 cap (ADR 0062).
 
@@ -126,6 +128,8 @@ FinanceBench runs: naive 3, facts_verifier_final 65, chat_agent 91. Total spend 
 | chat_agent, as is | 104 | 0.400 | 0.267 | 0.311 | – | 0.644 | 0.0012 |
 | facts_verifier_final + municipal | 105 | 1.000 | 1.000 | 0.911 | 0.873 | 0.022 | 0.0017 |
 | chat_agent + municipal | 106 | 0.867 | 1.000 | 0.956 | 0.754 | 0.022 | 0.0020 |
+| facts_verifier_final + municipal + ADR 0070 | 113 | 1.000 | 1.000 | 0.889 | 0.917 (v2) | 0.044 | 0.0016 |
+| chat_agent + municipal + ADR 0070 | 112 | 0.867 | 1.000 | 0.933 | 0.912 (v2) | 0.022 | 0.0025 |
 
 ### Reading
 
@@ -133,6 +137,26 @@ FinanceBench runs: naive 3, facts_verifier_final 65, chat_agent 91. Total spend 
 - **Naive also transfers poorly on numbers.** Without a facts source it reads printed values in thousands, often with the wrong scale or year.
 - **With the municipal toggle, the stack transfers.** Both toggle rows reach 0.93 correct on test, above their FinanceBench test scores (0.73 / 0.75). The numeric questions are close to solved because FIR gives an official value for each one. The gap to FinanceBench is mostly the set: these questions ask for audited totals that FIR covers, while FinanceBench asks harder questions.
 - **Faithfulness transfers for the plain verified stack (0.89 vs 0.88), not for the agent (0.75 vs 0.87).** On dev, the agent's low scores are numeric answers that cite the FIR value [F#] next to statement excerpts. The two differ by rounding, or by FIR's own adjustments, so the judge cannot find the exact figure in the text (13 of 45 dev answers score ≤ 0.5).
+
+### Fixes after the first test run (ADR 0070)
+
+Rows 112–115 change three things together:
+- FIR facts are labelled "FIR" instead of "XBRL" everywhere a model sees them;
+- the faithfulness judge's facts block names each fact's source and note (metric **v2**; the rows above and every FinanceBench value are v1);
+- the municipal agent prompt says to cite FIR facts without remarks on their source.
+
+The changes were checked on dev (runs 112/113), then test was re-run once.
+
+- **Faithfulness rises to the FinanceBench level and above:** agent 0.746 → 0.903, plain stack 0.892 → 0.917 (FinanceBench 0.873 / 0.877, v1).
+  - Part of the agent's earlier 0.75 was the judge not seeing where a fact came from. Part was the agent's own remarks about FIR versus the statements.
+  - These rows do not separate the two. That would need v1 re-scoring of the new answers, which was not done.
+- **Answers no longer call FIR values "XBRL":** 12 of 45 dev answers did before, 0 after (plain stack).
+- **Correct drops by 2 questions in each row on test** (0.933 → 0.889). The 95% intervals overlap: [0.84, 1.00] and [0.80, 0.98].
+  - On dev the flips were mixed. One plain-stack answer now hedges that "FIR may not match the audited statements" and counts as an abstention. One agent answer used a restated prior year. One narrative page was missed, and one earlier miss became right.
+  - Test failures were not read.
+- **Spend:** ≈ $3.53 (dev $1.74, test $1.79), approved by the user.
+
+**Approximate evidence (change reports, $0).** 61 of 202 evidence sides are highlighted, up from 38. 23 of them are flagged "printed figure matches FIR within rounding": a table line naming the concept and equal to the FIR value to 4 significant figures.
 
 ### Department renames (ADR 0069, outside the locked set)
 
