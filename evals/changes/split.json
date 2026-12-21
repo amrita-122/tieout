@@ -1,0 +1,49 @@
+{
+  "dev": {
+    "companies": [
+      "Adobe",
+      "Corning",
+      "Nike",
+      "Verizon",
+      "Walmart"
+    ],
+    "pairs": [
+      "ADOBE_2016_10K__vs__ADOBE_2015_10K",
+      "ADOBE_2017_10K__vs__ADOBE_2016_10K",
+      "CORNING_2021_10K__vs__CORNING_2020_10K",
+      "CORNING_2022_10K__vs__CORNING_2021_10K",
+      "NIKE_2019_10K__vs__NIKE_2018_10K",
+      "VERIZON_2022_10K__vs__VERIZON_2021_10K",
+      "WALMART_2019_10K__vs__WALMART_2018_10K",
+      "WALMART_2020_10K__vs__WALMART_2019_10K"
+    ],
+    "risk_pairs": [
+      "ADOBE_2017_10K__vs__ADOBE_2016_10K",
+      "NIKE_2019_10K__vs__NIKE_2018_10K"
+    ]
+  },
+  "test": {
+    "companies": [
+      "American Water Works",
+      "Coca-Cola",
+      "General Mills",
+      "JPMorgan",
+      "Lockheed Martin",
+      "PepsiCo"
+    ],
+    "pairs": [
+      "AMERICANWATERWORKS_2021_10K__vs__AMERICANWATERWORKS_2020_10K",
+      "AMERICANWATERWORKS_2022_10K__vs__AMERICANWATERWORKS_2021_10K",
+      "COCACOLA_2022_10K__vs__COCACOLA_2021_10K",
+      "GENERALMILLS_2020_10K__vs__GENERALMILLS_2019_10K",
+      "JPMORGAN_2023Q2_10Q__vs__JPMORGAN_2022Q2_10Q",
+      "LOCKHEEDMARTIN_2021_10K__vs__LOCKHEEDMARTIN_2020_10K",
+      "LOCKHEEDMARTIN_2022_10K__vs__LOCKHEEDMARTIN_2021_10K",
+      "PEPSICO_2022_10K__vs__PEPSICO_2021_10K"
+    ],
+    "risk_pairs": [
+      "AMERICANWATERWORKS_2021_10K__vs__AMERICANWATERWORKS_2020_10K",
+      "COCACOLA_2022_10K__vs__COCACOLA_2021_10K"
+    ]
+  }
+}

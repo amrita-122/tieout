@@ -135,6 +135,27 @@ class VerifiedPipeline(RagPipeline):
         self.meter.add("generate", resp.usage)
         return resp.text
 
+    def queries(
+        self, question: str, plan: Plan, info: dict[str, Any], meter: CostMeter | None = None
+    ) -> Transformed:
+        """Search texts: the question + router sub-questions, through the configured
+        stage-2 transform (e.g. multi-query) when there is one."""
+        gc = self.cfg["generation"]
+        texts = [question, *plan.sub_questions[:4]]
+        table = bool(self.router_cfg.get("table_search")) and plan.route != "narrative"
+        kind = self.rc.get("query_transform", "none")
+        if kind == "none":
+            return Transformed(texts, texts, table_search=table)
+        model = self.rc.get("transform_model", gc["model"])
+        base = transform(question, kind, self.llm, model, meter or self.meter)
+        info["transform"] = base.detail
+        subs = [t for t in plan.sub_questions[:4] if t not in base.dense_texts]
+        return Transformed(
+            base.dense_texts + subs,
+            base.lexical_texts + subs,
+            table_search=table or base.table_search,
+        )
+
     def run(self, question: str) -> PipelineResult:
         gc = self.cfg["generation"]
         cc = self.cfg.get("context") or {}
@@ -163,22 +184,8 @@ class VerifiedPipeline(RagPipeline):
         info["facts"] = finfo
         t2 = time.perf_counter()
 
-        texts = [question, *plan.sub_questions[:4]]
-        table = bool(self.router_cfg.get("table_search")) and plan.route != "narrative"
-        kind = self.rc.get("query_transform", "none")
-        if kind == "none":
-            tr = Transformed(texts, texts, table_search=table)
-        else:  # stage-2 transform (e.g. multi-query), plus the router's sub-questions
-            model = self.rc.get("transform_model", gc["model"])
-            base = transform(question, kind, self.llm, model, self.meter)
-            info["transform"] = base.detail
-            subs = [t for t in plan.sub_questions[:4] if t not in base.dense_texts]
-            tr = Transformed(
-                base.dense_texts + subs,
-                base.lexical_texts + subs,
-                table_search=table or base.table_search,
-            )
-            texts = tr.dense_texts
+        tr = self.queries(question, plan, info)
+        texts = tr.dense_texts
         vecs, eu = self.embedder.embed(tr.dense_texts)
         self.meter.add("embed_query", eu)
         ranked, rinfo2 = self.retrieve(question, tr, vecs)

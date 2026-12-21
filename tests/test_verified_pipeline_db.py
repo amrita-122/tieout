@@ -153,3 +153,67 @@ def test_query_transform_adds_router_sub_questions(ready: list[float]) -> None:
     assert "Nike paraphrase one" in res.info["transform"]["queries"]
     embedded = pipe.embedder.texts  # transform queries first, then router sub-questions
     assert "Nike paraphrase two" in embedded and embedded[-1] == "Nike FY2023 risk factors"
+
+
+# --- stage 4: the bounded agent loop on the same stack (pipelines/agent.py) ----------
+
+
+class AgentLLM(PipeLLM):
+    def parse(
+        self, *, model: str, system: str, user: str, schema: type[T], **kw: Any
+    ) -> tuple[Any, LLMResponse]:
+        if schema.__name__ == "_Rewrite":
+            self.calls.append("_Rewrite")
+            return schema.model_validate({"queries": ["Nike net income statement"]}), LLMResponse(
+                "", Usage(model=model)
+            )
+        return super().parse(model=model, system=system, user=user, schema=schema, **kw)
+
+
+def _agent(llm: PipeLLM, vec: list[float], mode: str = "agent") -> Any:
+    from tieout.pipelines.agent import AgentPipeline
+
+    cfg = CFG | {"pipeline": "agent", "agent": {"mode": mode, "max_retries": 2, "budget_usd": 1.0}}
+    return AgentPipeline(cfg, llm, FakeEmbedder(vec), CostMeter())
+
+
+def test_agent_retries_with_rewritten_queries_then_passes(ready: list[float]) -> None:
+    plan = {"route": "narrative"}
+    bad = {
+        "claims": [{"quote": "Nike earned $7 billion", "kind": "numeric", "refs": [], "core": True}]
+    }
+    good = {
+        "claims": [
+            {
+                "quote": "Nike explains its results [C1].",
+                "kind": "narrative",
+                "refs": ["C1"],
+                "core": True,
+            }
+        ]
+    }
+    llm = AgentLLM(
+        plan, ["Nike earned $7 billion.", "Nike explains its results [C1]."], [bad, good]
+    )
+    res = _agent(llm, ready).run("What drove Nike's results in FY2023?")
+    assert res.info["agent"]["outcome"] == "verified"
+    assert res.info["agent"]["attempts"] == 2
+    assert res.info["agent"]["queries"][1] == [
+        "What drove Nike's results in FY2023?",
+        "Nike net income statement",
+    ]
+    assert "_Rewrite" in llm.calls
+    assert res.info["draft"] == "Nike earned $7 billion."  # first draft kept for metrics
+    assert not res.answer.startswith("Not found")
+
+
+def test_agent_plain_mode_abstains_after_one_try(ready: list[float]) -> None:
+    plan = {"route": "narrative"}
+    bad = {
+        "claims": [{"quote": "Nike earned $7 billion", "kind": "numeric", "refs": [], "core": True}]
+    }
+    llm = AgentLLM(plan, ["Nike earned $7 billion."], [bad])
+    res = _agent(llm, ready, mode="plain").run("What drove Nike's results in FY2023?")
+    assert res.answer.startswith("Not found in the filings.")
+    assert res.info["agent"]["attempts"] == 1 and "_Rewrite" not in llm.calls
+    assert Answer.model_validate(res.info["answer"]).abstained

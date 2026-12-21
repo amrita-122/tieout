@@ -1,0 +1,403 @@
+"""FastAPI app serving the watchlist, change reports and evidence (stage 4).
+
+    uv run uvicorn tieout.api.app:app --reload
+
+ACL (ADR 0003): every query filters documents.acl_scope in SQL with the scopes of the
+server-side role. There is no login in stage 4: the role is fixed to `public`; demo
+roles and a signed session value arrive in stage 5. The model never chooses a scope.
+Endpoints are read-only.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Iterator
+from datetime import date
+from decimal import Decimal
+from typing import Annotated, Any
+
+from fastapi import Depends, FastAPI, HTTPException
+from fastapi.responses import FileResponse
+from pydantic import BaseModel
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session
+
+from tieout.api import render
+from tieout.db import ChangeRow, ChunkRow, DocumentRow, EntityRow, PageRow, session_factory
+
+ROLE_SCOPES: dict[str, tuple[str, ...]] = {"public": ("public",)}
+SERVER_ROLE = "public"
+BADGES = {"verified": "✓", "unverified": "⚠", "unexplained": "—", "pending": "·"}
+
+app = FastAPI(title="TieOut", version="0.4.0")
+
+
+def scopes() -> tuple[str, ...]:
+    return ROLE_SCOPES[SERVER_ROLE]
+
+
+def db() -> Iterator[Session]:
+    with session_factory()() as s:
+        yield s
+
+
+DB = Annotated[Session, Depends(db)]
+
+
+# --- response models ------------------------------------------------------------------
+
+
+class Filing(BaseModel):
+    id: int
+    title: str
+    doc_type: str
+    fiscal_period: str | None
+    period_end: date | None
+    filed_date: date | None
+    status: str
+    source_url: str | None
+    changes: int = 0
+    has_report: bool = False
+
+
+class Entity(BaseModel):
+    id: int
+    name: str
+    ticker: str | None
+    entity_type: str
+    n_filings: int
+    latest_filing: Filing | None
+    flagged_changes: int  # lines in the latest filing's change report
+
+
+class ChangeLine(BaseModel):
+    id: int
+    change_type: str
+    concept_or_item: str
+    old_value: Decimal | None
+    new_value: Decimal | None
+    pct_change: Decimal | None
+    unit: str | None
+    status: str
+    badge: str
+    explanation: str | None
+    new_doc_id: int
+    old_doc_id: int | None
+
+
+class Report(BaseModel):
+    document: Filing
+    previous: Filing | None
+    entity: str
+    changes: list[ChangeLine]
+
+
+class PageRef(BaseModel):
+    page_id: int
+    document: str
+    page_no: int  # 0-based
+    width: float  # PDF points; boxes use this space, top-left origin
+    height: float
+    image_url: str
+    boxes: list[dict[str, Any]]
+
+
+class CitationOut(BaseModel):
+    id: str
+    document: str
+    page: int
+    page_id: int | None
+    boxes: list[dict[str, Any]]
+
+
+class Evidence(BaseModel):
+    change: ChangeLine
+    entity: str
+    old_document: Filing | None
+    new_document: Filing
+    old_page: PageRef | None
+    new_page: PageRef | None
+    explanation: str | None
+    citations: list[CitationOut]
+    claims: list[dict[str, Any]]
+    facts: list[dict[str, Any]]
+    calculations: list[dict[str, Any]]
+    detail: dict[str, Any]
+
+
+class PageOut(PageRef):
+    text: str
+
+
+# --- helpers ----------------------------------------------------------------------------
+
+
+def _visible_doc(s: Session, doc_id: int) -> DocumentRow:
+    d = s.scalar(
+        select(DocumentRow).where(DocumentRow.id == doc_id, DocumentRow.acl_scope.in_(scopes()))
+    )
+    if d is None:
+        raise HTTPException(404, "document not found")
+    return d
+
+
+def _filing(d: DocumentRow, n_changes: int = 0, has_report: bool = False) -> Filing:
+    return Filing(
+        id=d.id,
+        title=d.title,
+        doc_type=d.doc_type,
+        fiscal_period=d.fiscal_period,
+        period_end=d.period_end,
+        filed_date=d.filed_date,
+        status=d.status,
+        source_url=d.source_url,
+        changes=n_changes,
+        has_report=has_report,
+    )
+
+
+def _line(c: ChangeRow) -> ChangeLine:
+    return ChangeLine(
+        id=c.id,
+        change_type=c.change_type,
+        concept_or_item=c.concept_or_item,
+        old_value=c.old_value,
+        new_value=c.new_value,
+        pct_change=c.pct_change,
+        unit=(c.meta or {}).get("unit"),
+        status=c.status,
+        badge=BADGES.get(c.status, "·"),
+        explanation=c.explanation,
+        new_doc_id=c.new_doc_id,
+        old_doc_id=c.old_doc_id,
+    )
+
+
+def _change_counts(s: Session, doc_ids: list[int]) -> dict[int, int]:
+    if not doc_ids:
+        return {}
+    rows = s.execute(
+        select(ChangeRow.new_doc_id, func.count())
+        .where(ChangeRow.new_doc_id.in_(doc_ids))
+        .group_by(ChangeRow.new_doc_id)
+    )
+    return {r[0]: r[1] for r in rows}
+
+
+def _page_ref(s: Session, page_id: int | None, boxes: list[dict[str, Any]]) -> PageRef | None:
+    if page_id is None:
+        return None
+    row = s.execute(
+        select(PageRow, DocumentRow)
+        .join(DocumentRow, DocumentRow.id == PageRow.document_id)
+        .where(PageRow.id == page_id, DocumentRow.acl_scope.in_(scopes()))
+    ).first()
+    if row is None:
+        return None
+    p, d = row
+    w, h = render.page_size(d.title, d.raw_hash, p.page_no)
+    return PageRef(
+        page_id=p.id,
+        document=d.title,
+        page_no=p.page_no,
+        width=w,
+        height=h,
+        image_url=f"/pages/{p.id}/image",
+        boxes=[b for b in boxes if b.get("page_no") == p.page_no],
+    )
+
+
+# --- endpoints --------------------------------------------------------------------------
+
+
+@app.get("/health")
+def health() -> dict[str, str]:
+    return {"status": "ok", "role": SERVER_ROLE}
+
+
+@app.get("/entities", response_model=list[Entity])
+def entities(s: DB) -> list[Entity]:
+    docs = s.scalars(
+        select(DocumentRow)
+        .where(DocumentRow.acl_scope.in_(scopes()), DocumentRow.status == "active")
+        .order_by(DocumentRow.period_end.desc().nulls_last())
+    ).all()
+    counts = _change_counts(s, [d.id for d in docs])
+    by_ent: dict[int, list[DocumentRow]] = {}
+    for d in docs:
+        by_ent.setdefault(d.entity_id, []).append(d)
+    out = []
+    for e in s.scalars(
+        select(EntityRow).where(EntityRow.id.in_(list(by_ent))).order_by(EntityRow.name)
+    ):
+        ds = by_ent[e.id]
+        reported = [d for d in ds if d.id in counts]
+        latest = reported[0] if reported else ds[0]
+        out.append(
+            Entity(
+                id=e.id,
+                name=e.name,
+                ticker=e.ticker,
+                entity_type=e.entity_type,
+                n_filings=len(ds),
+                latest_filing=_filing(latest, counts.get(latest.id, 0), latest.id in counts),
+                flagged_changes=counts.get(latest.id, 0),
+            )
+        )
+    return out
+
+
+@app.get("/entities/{entity_id}/documents", response_model=list[Filing])
+def entity_documents(entity_id: int, s: DB) -> list[Filing]:
+    docs = s.scalars(
+        select(DocumentRow)
+        .where(DocumentRow.entity_id == entity_id, DocumentRow.acl_scope.in_(scopes()))
+        .order_by(DocumentRow.period_end.desc().nulls_last())
+    ).all()
+    if not docs:
+        raise HTTPException(404, "entity not found")
+    counts = _change_counts(s, [d.id for d in docs])
+    return [_filing(d, counts.get(d.id, 0), d.id in counts) for d in docs]
+
+
+@app.get("/documents/{doc_id}/changes", response_model=Report)
+def document_changes(doc_id: int, s: DB) -> Report:
+    d = _visible_doc(s, doc_id)
+    rows = s.scalars(
+        select(ChangeRow).where(ChangeRow.new_doc_id == d.id).order_by(ChangeRow.id)
+    ).all()
+    prev = None
+    if rows and rows[0].old_doc_id is not None:
+        od = s.scalar(
+            select(DocumentRow).where(
+                DocumentRow.id == rows[0].old_doc_id, DocumentRow.acl_scope.in_(scopes())
+            )
+        )
+        prev = _filing(od) if od else None
+    ent = s.get(EntityRow, d.entity_id)
+    return Report(
+        document=_filing(d, len(rows), bool(rows)),
+        previous=prev,
+        entity=ent.name if ent else "",
+        changes=[_line(c) for c in rows],
+    )
+
+
+@app.get("/changes/{change_id}/evidence", response_model=Evidence)
+def change_evidence(change_id: int, s: DB) -> Evidence:
+    c = s.get(ChangeRow, change_id)
+    if c is None:
+        raise HTTPException(404, "change not found")
+    nd = _visible_doc(s, c.new_doc_id)  # ACL: the change is visible only with its filing
+    od = None
+    if c.old_doc_id is not None:
+        od = s.scalar(
+            select(DocumentRow).where(
+                DocumentRow.id == c.old_doc_id, DocumentRow.acl_scope.in_(scopes())
+            )
+        )
+    ev = c.evidence or {}
+    sides = {}
+    for side in ("old", "new"):
+        e = ev.get(side) or {}
+        sides[side] = _page_ref(s, e.get("page_id"), e.get("boxes") or [])
+    inv = (c.meta or {}).get("investigator") or {}
+    cites = []
+    chunk_ids = [x["chunk_id"] for x in (c.citations or []) if x.get("chunk_id")]
+    boxes: dict[int, list[dict[str, Any]] | None] = (
+        dict(s.execute(select(ChunkRow.id, ChunkRow.bbox).where(ChunkRow.id.in_(chunk_ids))).all())
+        if chunk_ids
+        else {}
+    )
+    for x in c.citations or []:
+        cites.append(
+            CitationOut(
+                id=x["id"],
+                document=x["document"],
+                page=x["page"],
+                page_id=x.get("page_id"),
+                boxes=[
+                    b
+                    for b in (boxes.get(int(x.get("chunk_id") or 0)) or [])
+                    if b.get("page_no") == x["page"]
+                ],
+            )
+        )
+    ent = s.get(EntityRow, c.entity_id)
+    detail = {k: v for k, v in (c.meta or {}).items() if k != "investigator"}
+    detail["investigator"] = (
+        {
+            k: inv.get(k)
+            for k in (
+                "mode",
+                "outcome",
+                "stop_reason",
+                "attempts",
+                "queries",
+                "cost_usd",
+                "latency_s",
+            )
+        }
+        if inv
+        else None
+    )
+    return Evidence(
+        change=_line(c),
+        entity=ent.name if ent else "",
+        old_document=_filing(od) if od else None,
+        new_document=_filing(nd),
+        old_page=sides["old"],
+        new_page=sides["new"],
+        explanation=c.explanation,
+        citations=cites,
+        claims=inv.get("claims") or [],
+        facts=inv.get("facts") or [],
+        calculations=inv.get("calculations") or [],
+        detail=detail,
+    )
+
+
+def _visible_page(s: Session, page_id: int) -> tuple[PageRow, DocumentRow]:
+    row = s.execute(
+        select(PageRow, DocumentRow)
+        .join(DocumentRow, DocumentRow.id == PageRow.document_id)
+        .where(PageRow.id == page_id, DocumentRow.acl_scope.in_(scopes()))
+    ).first()
+    if row is None:
+        raise HTTPException(404, "page not found")
+    return row[0], row[1]
+
+
+@app.get("/pages/{page_id}", response_model=PageOut)
+def page(page_id: int, s: DB, chunk_id: int | None = None) -> PageOut:
+    """Page metadata + image URL; with `chunk_id`, that chunk's highlight boxes."""
+    p, d = _visible_page(s, page_id)
+    boxes: list[dict[str, Any]] = []
+    if chunk_id is not None:
+        bb = s.scalar(
+            select(ChunkRow.bbox).where(ChunkRow.id == chunk_id, ChunkRow.page_id == p.id)
+        )
+        boxes = [b for b in (bb or []) if b.get("page_no") == p.page_no]
+    w, h = render.page_size(d.title, d.raw_hash, p.page_no)
+    return PageOut(
+        page_id=p.id,
+        document=d.title,
+        page_no=p.page_no,
+        width=w,
+        height=h,
+        image_url=f"/pages/{p.id}/image",
+        boxes=boxes,
+        text=p.text_clean,
+    )
+
+
+@app.get("/pages/{page_id}/image")
+def page_image(page_id: int, s: DB) -> FileResponse:
+    p, d = _visible_page(s, page_id)
+    try:
+        path = render.render_page(d.title, d.raw_hash, p.page_no)
+    except (FileNotFoundError, ValueError) as e:
+        raise HTTPException(404, str(e)) from None
+    if p.render_path != render.rel(path):
+        p.render_path = render.rel(path)  # ADR 0015
+        s.commit()
+    return FileResponse(path, media_type="image/png", headers={"Cache-Control": "max-age=86400"})

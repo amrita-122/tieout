@@ -77,6 +77,7 @@ class FakeLLM:
         schema: type[T],
         max_tokens: int = 4096,
         effort: str | None = None,
+        cache_prefix: str | None = None,
     ) -> tuple[T | None, LLMResponse]:
         self.calls.append(system)
         out = self.out if self.out is None else schema.model_validate(self.out.model_dump())

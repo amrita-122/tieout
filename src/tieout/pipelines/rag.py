@@ -121,8 +121,14 @@ class RagPipeline:
         )
 
     def retrieve(
-        self, question: str, tr: Transformed, vecs: list[list[float]]
+        self,
+        question: str,
+        tr: Transformed,
+        vecs: list[list[float]],
+        filters: Filters | None = None,
     ) -> tuple[list[Retrieved], dict[str, Any]]:
+        """Ranked chunks. `filters`, when given, are set by code (e.g. the investigator's
+        two filings) and used as-is: no extraction from the question, no relaxation."""
         rc = self.rc
         k = rc["k"]
         two = rc.get("two_stage")
@@ -132,7 +138,10 @@ class RagPipeline:
         n = rc.get("candidates", 50) if (parents or many or two or rr) else k
         info: dict[str, Any] = {}
         tries: list[Filters | None] = [None]
-        if rc.get("prefilter"):
+        if filters is not None:
+            tries = [filters]
+            info["filters"] = {"document_ids": list(filters.document_ids), "fixed": True}
+        elif rc.get("prefilter"):
             ext = extract(question, self.entities)
             tries = list(relaxations(ext))
             info["filters"] = {"entity_ids": ext.entity_ids, "years": ext.years}

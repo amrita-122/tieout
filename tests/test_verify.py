@@ -41,6 +41,7 @@ class ScriptedLLM:
         schema: type[T],
         max_tokens: int = 4096,
         effort: str | None = None,
+        cache_prefix: str | None = None,
     ) -> tuple[T | None, LLMResponse]:
         self.calls.append(schema.__name__)
         out = self.outputs[schema.__name__].pop(0)
@@ -495,3 +496,12 @@ def test_values_with_day_or_point_units_are_quantities() -> None:
     assert got == ["93.86", "45", "50"]
     assert parse_numbers("a 3-year average over 4 quarters and a 12-month period") == []
     assert parse_numbers("The excerpts do not include the FY2021 10-Ks or 10-Qs") == []
+
+
+def test_sweep_covers_number_at_start_of_verified_claim() -> None:
+    from tieout.verify.verifier import sweep_numbers
+
+    text = "Costs rose, plus $257 million of severance charges [C8]. Other $9 million."
+    out = sweep_numbers(text, ["$257 million of severance charges [C8]"])
+    assert "$257 million of severance" in out and "$257 million ⚠" not in out
+    assert "$9 million ⚠" in out  # uncovered numbers still get the warning

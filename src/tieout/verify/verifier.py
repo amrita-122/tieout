@@ -302,7 +302,10 @@ def sweep_numbers(text: str, covered: list[str], ev: Evidence | None = None) -> 
     out = []
     last = 0
     for w in parse_numbers(text):
-        if any(a <= w.start and w.end <= b for a, b in spans):
+        # parse_numbers spans may include the leading space: a claim that starts with
+        # the number ("$257 million of …") must still cover it
+        start = w.start + (len(text[w.start : w.end]) - len(text[w.start : w.end].lstrip()))
+        if any(a <= start and w.end <= b for a, b in spans):
             continue
         if ev is not None:
             cited = _REF.findall(_sentence(text, w.start, w.end))

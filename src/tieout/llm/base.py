@@ -53,6 +53,7 @@ class LLMProvider(Protocol):
         schema: type[T],
         max_tokens: int = 4096,
         effort: str | None = None,
+        cache_prefix: str | None = None,
     ) -> tuple[T | None, LLMResponse]: ...
 
 

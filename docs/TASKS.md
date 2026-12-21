@@ -120,41 +120,41 @@ Carried over: ~~re-run the verifier test row on the final retrieval config after
 
 **Done when:** the verifier row is in the ablation table; numeric match and faithfulness are reported before and after the verifier on test; no unverified number is shown without ⚠.
 
-## Stage 4 — Change report + investigator agent + evidence UI  
-Status: not started
+## Stage 4 — Change report + investigator agent + evidence UI
+Status: **in progress** (branch `stage-4-change-report`; plan decisions ADRs 0034–0037, 2026-12-15).
 
-- [ ] `changes` table migration.
-- [ ] Comparable-filing rule (same form + period type; an amendment replaces its original).
-- [ ] Numeric diffs:
-  - [ ] YoY same-period comparison
-  - [ ] materiality threshold (±10% + absolute floor, configurable)
-- [ ] Restatement detection: same (entity, concept, period) with a new value.
-- [ ] Risk-factor splitting and matching:
-  - [ ] Item 1A items
-  - [ ] embedding + title similarity, Hungarian/greedy matching
-  - [ ] LLM classification of low-similarity pairs
-  - [ ] 10-K → 10-K only (ADR 0032)
-- [ ] Planted-change eval set (ADR 0010), about 10 companies × consecutive filings:
-  - [ ] Claude drafts candidate numeric changes and restatements
+- [x] `changes` table migration (`702513bff1be`, ADR 0037). Deps added: langgraph, fastapi, uvicorn, scipy (ADR 0034).
+- [x] Comparable-filing rule (same form + period type; an amendment replaces its original). `changes/comparable.py`; 16 consecutive pairs in the corpus.
+- [ ] Numeric diffs (`changes/numeric.py`, value locator `changes/locate.py`; thresholds tuned once dev labels exist):
+  - [x] YoY same-period comparison
+  - [x] materiality threshold (±10% + absolute floor, configurable; defaults, untuned)
+- [x] Restatement detection: same (entity, concept, period) with a new value (relative tolerance 0.05%).
+- [ ] Risk-factor splitting and matching (`changes/risk.py`; thresholds tuned once dev labels exist):
+  - [x] Item 1A items (headings + one-sentence risk-worded title paragraphs; categories kept as metadata)
+  - [x] embedding + title similarity, Hungarian matching (scipy)
+  - [x] LLM classification of low-similarity pairs (Haiku, cached; near-identical text = unchanged by rule)
+  - [x] 10-K → 10-K only (ADR 0032)
+- [ ] Planted-change eval set (ADRs 0010, 0035): 15 consecutive 10-K pairs (10 companies) + JPM 10-Q pair, split by company 5/5:
+  - [x] Claude drafts candidate numeric changes and restatements (`evals/changes/numeric_sheet.csv`, 112 rows; instructions in `evals/changes/README.md`)
   - [ ] the **user hand-checks about 100** against the filing text
   - [ ] risk-factor changes are hand-labelled
   - [ ] XBRL auto-labels are kept as regression tests only
-- [ ] Investigator LangGraph graph:
-  - [ ] plan → retrieve → draft → verify → decide
-  - [ ] caps: 2 retries, token budget, timeout
-- [ ] Measure the agent vs the plain pipeline (ablation row).
-- [ ] REST endpoints:
-  - [ ] /entities
-  - [ ] /entities/{id}/documents
-  - [ ] /documents/{id}/changes
-  - [ ] /changes/{id}/evidence
-  - [ ] /pages/{id}
-- [ ] Frontend setup:
-  - [ ] React + TS in `web/` (needs Node installed, OPEN_QUESTIONS #9)
-  - [ ] PDF viewer
-- [ ] UI: watchlist page, change report page with badges, and the evidence view (side-by-side pages, highlights, explanation, citations).
-- [ ] UI output sanitization: no remote images, and links only to allowlisted domains.
-- [ ] Weekly digest: generate as a file first. Sending by email/Slack needs approval.
+- [x] Investigator LangGraph graph (`agents/loop.py` generic loop, `agents/investigator.py` change nodes, `pipelines/agent.py` FinanceBench adapter, `configs/agent_investigator.yaml`):
+  - [x] plan → retrieve → draft → verify → decide
+  - [x] caps: 2 retries, $ budget per run (private tee meter), timeout
+- [x] Measure the agent vs the plain pipeline (ADR 0036): FinanceBench row vs run 65, and plain vs agent explanations on the change set (runs 67–72; ABLATION.md).
+- [x] REST endpoints (`api/app.py`; ACL = SQL pre-filter on documents.acl_scope, role fixed to public until stage 5):
+  - [x] /entities
+  - [x] /entities/{id}/documents
+  - [x] /documents/{id}/changes
+  - [x] /changes/{id}/evidence
+  - [x] /pages/{id} (+ /pages/{id}/image: pypdfium2 PNG, cached, raw_hash-checked; fills pages.render_path)
+- [x] Frontend setup:
+  - [x] React + TS in `web/` (Vite, react-router, vitest; ADR 0034)
+  - [x] page viewer: pypdfium2 PNG renders + CSS highlight boxes (ADR 0034)
+- [ ] UI: watchlist page, change report page with badges, and the evidence view (side-by-side pages, highlights, explanation, citations). Built; end-to-end checked through the API with real explanations (Corning gross profit: explanation, claims, citations → cited page PNG). A click-through in a browser is still to do.
+- [x] UI output sanitization: no remote images, and links only to allowlisted domains (`web/src/sanitize.ts`: model text as plain text + citation tokens; markdown images dropped; `safeLink` https sec.gov or same-origin; CSP img-src 'self'; 8 vitest tests).
+- [x] Weekly digest: generate as a file first (`changes/digest.py` → `data/derived/digests/`; ACL-scoped, model text sanitized). Sending by email/Slack needs approval (not built).
 
 **Done when:** planted-change precision/recall is reported per change type, the agent-vs-pipeline row is measured, and the evidence view works end to end.
 
@@ -260,6 +260,25 @@ Status: not started
 
 ## Session log
 <!-- newest first: YYYY-MM-DD — what was done — result/metric -->
+- 2026-12-15 — **Stage 4 started** (branch `stage-4-change-report`). Plan approved; decisions recorded as ADRs 0034 (deps + PNG page renders), 0035 (change-report scope + change eval set), 0036 (agent measurement), 0037 (`changes` columns). No code or spend yet.
+- 2026-12-15 — Change eval split locked (`evals/changes/split.json`, 8 dev / 8 test pairs; risk pairs Adobe FY17, Nike FY19 dev, American Water FY21, Coca-Cola FY22 test). Numeric diffs + restatements + value locator (table units, scale-aware, Item 8 preferred). Numeric sheet: 112 rows (16 pairs × 7 concepts), every XBRL value located on a page; 3 rows have no XBRL value (Nike/JPM operating income, JPM 3-month operating cash flow). **Waiting on the user's hand check.** 202 tests pass.
+- 2026-12-15 — Risk factors (`changes/risk.py`): Item 1A splitter developed on dev filings only (13 docs: Adobe, Corning, Nike, Verizon, Walmart; 12–36 items each, no empty bodies); Hungarian matcher on w·cos + (1−w)·title sim (defaults w 0.7, threshold 0.6, unchanged cut 0.95, untuned); Haiku classifier with a disk cache; vector cache by content hash. All 25 10-Ks: 667 items, ≈250k tokens (≈ $0.005 to embed; not run yet, needs approval). 206 tests pass.
+- 2026-12-15 — Report builder (`changes/report.py`, `--all/--doc`, `--no-risk`): material YoY moves + restatements + risk lines with evidence on both sides, replaced per filing in one transaction. Numeric run: 184 lines over 16 reports, $0; re-run gives an identical row hash. Locator now requires the concept's label words (an equal number on another line was highlighted: Corning R&D) and falls back to prose numbers with $/scale; dev evidence on both sides 96/99. Numeric sheet regenerated before any labelling (only Verizon EPS pages changed, now blank). 210 tests pass.
+- 2026-12-15 — **Investigator** (code + offline tests, no paid runs): generic bounded LangGraph loop (`agents/loop.py`; ✓ = core claim holds and no ⚠; retry on any failure; ⚠ left after retries → unverified; core failure or NO_EXPLANATION → unexplained; caps checked before each model step; plain = `max_retries: 0`). Change nodes pin retrieval to the two filings by code (`Filters.document_ids`; new optional `filters` arg on `RagPipeline.retrieve`, no relaxation) and give the change's numbers as F#/K# (calculator). FinanceBench adapter = run 65's stack with the loop (attempt 0 = run 65's queries; retries rewrite queries). `report --explain plain|agent [--split]`. Refactor: `VerifiedPipeline.queries()` extracted (behaviour unchanged, DB tests pass). 224 tests pass.
+- 2026-12-15 — Change-detection scorer (`evals/change_score.py`): gold from the checked sheet values, predictions recomputed live; P/R/F1 + Wilson CIs + false-flag rate; risk gold from the corrected alignment; runs logged with `eval_set=changes`. Metric definitions added to `evals/METRICS.md` as **proposed** (gated; to confirm with the user). Implementation note: the materiality rule is applied to both gold and detector, so it is a product setting, not tuned against the labels (the plan said "tuned on dev"; flagged to the user). Risk-sheet generator ready (≈ $0.001 embeddings; not run). 228 tests pass.
+- 2026-12-15 — REST API (`api/app.py`, `api/render.py`): watchlist, filings, report, evidence (old/new page refs with PDF-point sizes and boxes, citation boxes from chunks.bbox, claims/facts/calcs from the investigator trace), page JSON + PNG. Renders are checked against raw_hash before the first render. Tests incl. ACL: an `internal` doc, its change, page and entity are invisible to the public role. 232 tests pass.
+- 2026-12-15 — Web UI (`web/`): watchlist, change report (grouped by type, ✓/⚠/—/· badges), evidence view (before/after page PNGs with highlight boxes, explanation with clickable citations that open the cited page with its chunk boxes, per-claim status incl. "reasoning, not from the filings", facts/calcs table). Sanitizer + CSP. Smoke test through the Vite proxy passed; the Corning net-income highlight box was checked against the render (it covers the right table). `tsc` + build clean; 8 vitest tests pass.
+- 2026-12-15 — Weekly digest (`changes/digest.py`): Markdown per entity and filing with badges and evidence links; explanations sanitized (images, links, HTML, bare URLs removed); ACL pre-filter. File only. 234 tests pass.
+- 2026-12-15 — ADR 0038 (change metrics approved), ADR 0039 (stage-4 batch: user cap $7, enforced $6.00 because the balance is $6.60; judge prompt caching for the shared context, which saved ≈ $0.27 on run 68). Explanation metrics script (`evals/explain_score.py`).
+- 2026-12-15 — Paid batch (ADR 0039), **$4.78 metered in total**:
+  - FinanceBench agent: smoke run 66 ($0.17); dev run 67 ($0.52; correct 0.640); test run 68 ($1.82). Test result: correct 0.707 [0.60, 0.80] against 0.733 for run 65, page R@5 0.722 against 0.756, faithfulness 0.847 against 0.877, 2× $/q, p95 46 s. **No gain**, so the loop is not in the QA stack.
+  - Risk sheet ($0.002): 152 proposed lines. Risk lines in all 15 10-K reports ($0.045): 285 change lines in total.
+  - Bug found in the explanation smoke test: an empty draft "passed" the verifier because it had zero claims, and the draft was capped at 600 tokens. Fixed: an empty draft now counts as no answer, the draft uses the configured max_tokens, and the stop reasons are traced. Runs 67 and 68 had no empty answers.
+  - Explanations, test: plain run 71 (✓ 0.229, unexplained 0.604, faithfulness 0.904, $0.021/report) vs agent run 72 (✓ 0.451 [0.37, 0.53], unexplained 0.528, faithfulness 0.896, $0.043/report, p95 27 s). Dev: runs 69 and 70. The DB now holds the agent explanations. 241 tests pass.
+- 2026-12-15 — Verifier bug found in the end-to-end check, present since stage 3. `parse_numbers` spans include the leading space, so a verified claim that *starts* with a number didn't cover it, and the sweep added a spurious ⚠. This is over-warning only, never a missing ⚠. Fixed in `sweep_numbers`, with a test. Undid exactly those ⚠ in 6 stored explanations; statuses are unchanged. Earlier runs (incl. 65 and 68) may have extra ⚠ in some answers; they were not re-run. Four ✓ lines still show a ⚠ on a number that no claim covers (one is "COVID-19" parsed as −19): OPEN_QUESTIONS #33. 242 tests pass.
+- 2026-12-15 — Deps added (ADR 0034); `changes` migration `702513bff1be` (ADR 0037 columns, cascade on document delete), round-trip + `alembic check` clean. 183 tests pass.
+- 2026-12-15 — Comparable-filing rule (`changes/comparable.py`): same entity + base form (+ same fiscal quarter for 10-Qs), earlier period, amendments replace originals, superseded skipped; consecutive = period ends 365 ± 21 days. DB check: 16 pairs (15 10-K + 1 10-Q) over 11 companies, as ADR 0035. Implementation choice: an unlinked /A of the same period beats its original.
+- 2026-12-15 — Reranker analysis (dev outputs only, no code or paid runs): reranking after two-stage repeats pages in the top 5 (distinct pages 5.00 → 3.80), reranking first mixes score scales, the rerankers favour prose over tables; correctness unchanged. On run 54 the gold page was in context for 69/75 yet 27 not correct (generation is the bottleneck). Parked as OPEN_QUESTIONS P1 (rerank then diversify) and P2 (Opus generator) until after stage 4. Next: stage 4 in a new session.
 - 2026-12-12 — **Stage 2 done.** Decisions: ADRs 0028 (batch spend, $10 cap), 0029 (Ulta label stays FY2023: FinanceBench uses the end-year convention, dev-only check), 0030 (ablation method), 0031–0033 (the user's answers to OPEN_QUESTIONS #1, #2, #7). Stage-2 branch fast-forwarded to include stage 3.
   - **Fix:** HNSW iterative scan always on. All index versions share one HNSW index, so unfiltered top-50 returned about 42 rows at 0.84 recall vs exact search; top-5 rows were unaffected (0.992).
   - **Code:** `--retrieval-only` eval mode (free dev tuning); bge cross-encoder reranker with a sqlite score cache (`retrieval/rerank.py`, sentence-transformers per ADR 0019) and a `before_two_stage` toggle; the verified pipeline now applies the configured query transform plus the router's sub-questions. 182 tests pass.

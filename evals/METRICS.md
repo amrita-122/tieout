@@ -39,3 +39,18 @@ A retrieved chunk is **relevant** when its (document, 0-based page) is one of th
 - **Faithfulness** (opt-in, `judge.faithfulness: true`): Sonnet 5.5 splits the answer into atomic claims and labels each supported / unsupported against the context the pipeline showed (facts block + retrieved excerpts). Per answer: supported / total claims. Answers with no claims (abstentions, refusals) are excluded; `faithfulness_n` counts the scored answers. `faithfulness_draft` scores the pre-verifier draft of the same run. Code: `src/tieout/evals/faithfulness.py`. Not calibrated by the correctness labels.
 - **Numeric match before verifier**: the numeric-match metric above, applied to the pre-verifier draft (`info["draft"]`) of the same run.
 - **$/query (all)** (`usd_per_query_all`): every pipeline-side call per query (router, verifier, query transforms, embedding, generation); judge calls and the index build are excluded. `usd_per_query` keeps its definition above.
+
+## Stage 4 additions: change detection (approved 2026-12-15, ADR 0038)
+Code: `src/tieout/evals/change_score.py`. Eval set: `evals/changes/` (ADRs 0010, 0035). Reported per change type on the locked test split, after dev.
+- **Items scored:**
+  - numeric and restatement: the hand-checked (pair, concept) rows of `numeric_sheet.csv`;
+  - risk added: the new filing's risk items;
+  - risk removed: the old filing's items;
+  - risk changed: the gold-matched new items.
+- **Gold labels:**
+  - **numeric move:** material by the configured rule (±10% and an absolute floor: $10M, $0.05 per share, 1M shares), applied to the *checked* filing values. The new filing's current value is compared with its prior-year comparative, or with the old filing's own value if the new filing has none. The detector uses the same rule on XBRL values, so the metric measures whether XBRL-based detection reproduces what the filing text shows. The rule is a product setting and is not tuned against these labels.
+  - **restatement:** the new filing's prior-year comparative and the old filing's own value differ by more than 0.05% (rounding).
+  - **risk added / removed / changed:** from the user-corrected alignment in `risk_sheet.csv`; "changed" means a matched pair the user labels *material*.
+- **Precision, recall, F1** per type, with 95% Wilson intervals for precision and recall (n is small; read the intervals).
+- **False-flag rate** = false positives / gold negatives among the scored items.
+- **Explanations** (plain vs agent, ADR 0036): ✓ rate (verified), ⚠ rate (unverified), unexplained rate, faithfulness (the stage-3 Sonnet claim judge over the explanation and the context it was given), $/report (all investigator calls for one filing's lines), and p95 latency per change.

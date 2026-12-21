@@ -4,6 +4,7 @@ Tables follow the data model in docs/BRIEF.md (Data model section). Stage 1
 created entities, documents, pages, chunks, index_versions, eval_runs. Stage 2
 adds concept_aliases, the ADR 0015 columns (chunks.bbox, chunks.parent_id,
 pages.render_path) and chunks.meta (ADR 0018). Stage 3 adds facts (ADR 0023).
+Stage 4 adds changes (ADR 0037).
 """
 
 from __future__ import annotations
@@ -173,6 +174,37 @@ class FactRow(Base):
     fy: Mapped[int | None] = mapped_column(Integer)
     fp: Mapped[str | None] = mapped_column(String)  # FY | Q1 | Q2 | Q3
     frame: Mapped[str | None] = mapped_column(String)  # e.g. CY2022, CY2022Q4I
+
+
+class ChangeRow(Base):
+    """One change-report line (BRIEF.md › Change detection; columns per ADR 0037).
+
+    change_type: numeric | restatement | risk_added | risk_removed | risk_changed.
+    status: pending (built, not explained) | verified | unverified | unexplained.
+    evidence: {old: {page_id, page_no, boxes}, new: {page_id, page_no, boxes}}.
+    meta: period(s), unit, tags, accessions, materiality inputs, similarity, reason.
+    """
+
+    __tablename__ = "changes"
+    __table_args__ = (
+        Index("ix_changes_new_doc_id", "new_doc_id"),
+        Index("ix_changes_entity_id", "entity_id"),
+    )
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    entity_id: Mapped[int] = mapped_column(ForeignKey("entities.id"))
+    new_doc_id: Mapped[int] = mapped_column(ForeignKey("documents.id", ondelete="CASCADE"))
+    old_doc_id: Mapped[int | None] = mapped_column(ForeignKey("documents.id", ondelete="CASCADE"))
+    change_type: Mapped[str] = mapped_column(String)
+    concept_or_item: Mapped[str] = mapped_column(Text)
+    old_value: Mapped[Any | None] = mapped_column(Numeric)
+    new_value: Mapped[Any | None] = mapped_column(Numeric)
+    pct_change: Mapped[Any | None] = mapped_column(Numeric)
+    status: Mapped[str] = mapped_column(String, default="pending")
+    explanation: Mapped[str | None] = mapped_column(Text)
+    citations: Mapped[list[dict[str, Any]] | None] = mapped_column(JSONB)
+    evidence: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
+    meta: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
 class EvalRunRow(Base):

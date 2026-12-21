@@ -1,0 +1,50 @@
+# Stage-4 bounded agent loop (ADR 0036): run 65's stack (facts_verifier_final.yaml) +
+# the investigator loop: plan → retrieve → draft → verify → decide, ≤ 2 retries that
+# rewrite the queries and re-retrieve. Used by the FinanceBench adapter
+# (pipelines/agent.py) and by change explanations (agents/investigator.py).
+name: agent-investigator
+pipeline: agent
+index_version: struct-v1
+index:
+  builder: structured
+  parser: docling
+  size: 384
+  table_tokens: 400
+  context_headers: true
+  parent_child: false
+retrieval:
+  mode: dense
+  prefilter: true
+  k: 5
+  query_transform: multi_query
+  candidates: 50
+  two_stage:
+    docs: 3
+    pages: 10
+    second_weight: 0.5
+context:
+  k: 8
+  budget_tokens: 6000
+  order: edges
+generation:
+  model: claude-haiku-5-5
+  max_tokens: 4096
+  context_headers: true
+router:
+  enabled: true
+  model: claude-haiku-5-5
+verifier:
+  enabled: true
+  model: claude-haiku-5-5
+  entail_model: claude-haiku-5-5
+facts:
+  policy: original
+agent:
+  mode: agent          # agent (loop) | plain (same nodes once)
+  max_retries: 2
+  budget_usd: 0.05     # per question / per change
+  timeout_s: 90
+  plan_model: claude-haiku-5-5
+judge:
+  faithfulness: true
+  model: claude-sonnet-5-5

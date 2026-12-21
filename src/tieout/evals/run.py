@@ -32,6 +32,7 @@ from tieout.index import structured as structured_index
 from tieout.index.embeddings import Embedder
 from tieout.llm.anthropic_provider import AnthropicProvider
 from tieout.llm.base import CostMeter
+from tieout.pipelines.agent import AgentPipeline
 from tieout.pipelines.naive import NaivePipeline
 from tieout.pipelines.rag import RagPipeline
 from tieout.pipelines.verified import VerifiedPipeline
@@ -41,6 +42,7 @@ PIPELINES: dict[str, Any] = {
     "naive": NaivePipeline,
     "rag": RagPipeline,
     "verified": VerifiedPipeline,
+    "agent": AgentPipeline,
 }
 DRAFT_KEY = "numeric_match_draft"  # same metric on the pre-verifier draft (stage 3)
 FAITH_KEYS = ("faithfulness", "faithfulness_draft")  # OPEN_QUESTIONS #20, opt-in
@@ -203,7 +205,8 @@ def run(
             scores[DRAFT_KEY] = M.numeric_match(res.info["draft"], q.answer)
         if jc.get("faithfulness"):
             ctx = context_text(res.retrieved, res.info)
-            fa, _, fu = faithfulness(llm, jc["model"], res.answer, ctx, jc.get("effort"))
+            two = res.info.get("draft") not in (None, res.answer)  # a 2nd call reuses ctx
+            fa, _, fu = faithfulness(llm, jc["model"], res.answer, ctx, jc.get("effort"), two)
             meter.add("judge_faithfulness", fu)
             scores["faithfulness"] = fa
             draft = res.info.get("draft")
@@ -211,7 +214,7 @@ def run(
                 if draft == res.answer:
                     scores["faithfulness_draft"] = fa
                 else:
-                    fd, _, fu2 = faithfulness(llm, jc["model"], draft, ctx, jc.get("effort"))
+                    fd, _, fu2 = faithfulness(llm, jc["model"], draft, ctx, jc.get("effort"), True)
                     meter.add("judge_faithfulness", fu2)
                     scores["faithfulness_draft"] = fd
         return {
