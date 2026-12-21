@@ -149,11 +149,15 @@ class FilingTools:
         if name and name.lower() not in q.lower():
             q = f"{name} {q}"  # chunks are embedded with the company in their header
         kind = self.pipe.rc.get("query_transform", "none") if use_transform else "none"
+        variants = getattr(self.pipe, "department_variants", None)  # ADR 0069
+        dept = variants(q) if variants else []  # [] unless the toggle is on
         if kind == "none":
-            tr = Transformed([q], [q])
+            tr = Transformed([q, *dept], [q, *dept])
         else:
             model = self.pipe.rc.get("transform_model", self.pipe.cfg["generation"]["model"])
             tr = transform(q, kind, self.pipe.llm, model, meter)
+            extra = [d for d in dept if d not in tr.dense_texts]
+            tr = Transformed(tr.dense_texts + extra, tr.lexical_texts + extra, tr.table_search)
         vecs, usage = self.pipe.embedder.embed(tr.dense_texts)
         meter.add("embed_query", usage)
         return self.pipe.retrieve(q, tr, vecs, filters=flt)

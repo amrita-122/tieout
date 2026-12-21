@@ -134,6 +134,14 @@ FinanceBench runs: naive 3, facts_verifier_final 65, chat_agent 91. Total spend 
 - **With the municipal toggle, the stack transfers.** Both toggle rows reach 0.93 correct on test, above their FinanceBench test scores (0.73 / 0.75). The numeric questions are close to solved because FIR gives an official value for each one. The gap to FinanceBench is mostly the set: these questions ask for audited totals that FIR covers, while FinanceBench asks harder questions.
 - **Faithfulness transfers for the plain verified stack (0.89 vs 0.88), not for the agent (0.75 vs 0.87).** On dev, the agent's low scores are numeric answers that cite the FIR value [F#] next to statement excerpts. The two differ by rounding, or by FIR's own adjustments, so the judge cannot find the exact figure in the text (13 of 45 dev answers score ≤ 0.5).
 
+### Department renames (ADR 0069, outside the locked set)
+
+`retrieval.department_aliases` (off by default) also searches a question under a department's other-year names, taken from the user-confirmed map. It was checked with 55 probes built from the map, retrieval only ($0.0001):
+- name hit@5: 0.818 → 0.855;
+- page hit@5: 0.255 → 0.291.
+
+The gain is small and mixed (`evals/municipal/RENAMES.md`), so the toggle stays off and no row above uses it.
+
 ### Where it fails (dev only; test failures are not read)
 
 - **Scope gate.** Without ADR 0068, router and agent refuse municipal questions ("outside what the filings cover").

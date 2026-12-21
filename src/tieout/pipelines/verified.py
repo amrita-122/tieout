@@ -174,12 +174,15 @@ class VerifiedPipeline(RagPipeline):
         texts = [question, *plan.sub_questions[:4]]
         table = bool(self.router_cfg.get("table_search")) and plan.route != "narrative"
         kind = self.rc.get("query_transform", "none")
+        dept = self.department_variants(question)  # ADR 0069; [] unless the toggle is on
+        if dept:
+            info["department_variants"] = dept
         if kind == "none":
-            return Transformed(texts, texts, table_search=table)
+            return Transformed(texts + dept, texts + dept, table_search=table)
         model = self.rc.get("transform_model", gc["model"])
         base = transform(question, kind, self.llm, model, meter or self.meter)
         info["transform"] = base.detail
-        subs = [t for t in plan.sub_questions[:4] if t not in base.dense_texts]
+        subs = [t for t in plan.sub_questions[:4] + dept if t not in base.dense_texts]
         return Transformed(
             base.dense_texts + subs,
             base.lexical_texts + subs,

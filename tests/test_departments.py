@@ -71,3 +71,24 @@ def test_bad_entries_are_refused(tmp_path: Path, bad: tuple[str, str]) -> None:
 def test_unknown_evidence_document_refused(tmp_path: Path) -> None:
     with pytest.raises(ValueError, match="unknown documents"):
         load(_write(tmp_path, ENTRY.format(status="confirmed")), titles={"X_2024_BUDGET"})
+
+
+def test_department_variants_swap_names() -> None:
+    """ADR 0069: with the toggle on, a question naming a department is also searched
+    under that department's other-year names; off, nothing changes."""
+    from tieout.pipelines.rag import RagPipeline
+
+    pipe = RagPipeline.__new__(RagPipeline)  # no DB: set only what the method reads
+    pipe.entities = [(1, "Town of Oakville"), (2, "Apple")]
+    pipe.municipal_ids = frozenset({1})
+    pipe._dept_changes = [c for c in load() if c.status == "confirmed"]
+    q = "What did the Town of Oakville budget for Strategic Business Services in 2025?"
+    pipe.rc = {"department_aliases": False}
+    assert pipe.department_variants(q) == []
+    pipe.rc = {"department_aliases": True}
+    assert pipe.department_variants(q) == [
+        "What did the Town of Oakville budget for Business Support Services in 2025?"
+    ]
+    amp = "What did the Town of Oakville spend on Parks and Open Space in 2024?"
+    assert any("Parks & Open Space" in v for v in pipe.department_variants(amp))
+    assert pipe.department_variants("What did Apple spend on Parks and Open Space?") == []
