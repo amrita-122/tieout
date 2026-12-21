@@ -242,20 +242,20 @@ Status: **done** (2026-12-20). Branch `stage-7-municipal`, cut from `stage-6-cha
 **Done when:** the second eval table shows transfer to public-sector finance.
 
 ## Stage 8 — Deploy
-Status: not started
+Status: in progress (README done; deploy and demo video need approval)
 
 - [ ] Render deploy for a fast public link (needs approval; costs money).
 - [ ] AWS:
   - [ ] ECS Fargate, RDS + pgvector (confirm pgvector ≥ 0.8 for iterative scans, ADR 0033)
   - [ ] S3, Secrets Manager, EventBridge, CloudWatch
   - [ ] IaC in `infra/`
-- [ ] README:
-  - [ ] ablation tables
-  - [ ] change-detection and safety metrics
-  - [ ] cost and latency
-  - [ ] a "where it still fails" section
-  - [ ] FinanceBench licence note
-  - [ ] SYNTHETIC labels
+- [x] README:
+  - [x] ablation tables
+  - [x] change-detection and safety metrics
+  - [x] cost and latency
+  - [x] a "where it still fails" section
+  - [x] FinanceBench licence note
+  - [x] SYNTHETIC labels
 - [ ] 60-second demo video.
 
 **Done when:** there is a live link and a demo video, and the README is complete.
@@ -268,6 +268,7 @@ Status: not started
 
 ## Session log
 <!-- newest first: YYYY-MM-DD — what was done — result/metric -->
+- 2026-12-20 — Stage 8 README: status, municipal transfer table, chat-agent row, architecture diagram (no planned boxes left), component table, roadmap, weak spots, ADR list through 0070, SYNTHETIC wording. $0. Run log 96–115 committed.
 - 2026-12-20 — Municipal weak spots, fixes 1–3 (ADR 0070; user approved, ≈ $3.53 spent). FIR facts labelled FIR (12 → 0 "XBRL" answers on dev); faithfulness judge context v2 (source + note); municipal agent cites FIR facts without source remarks; approximate CAD evidence in change reports (highlighted sides 38 → 61 of 202, 23 approx). Dev 112/113, test 114/115: faithfulness agent 0.746 → 0.903, plain 0.892 → 0.917 (v2); correct 0.933 → 0.889 in both (CIs overlap; dev flips mixed, incl. one new hedge-abstain). FinanceBench faithfulness stays v1 (re-scoring ≈ $2–3, not done).
 - 2026-12-20 — Stage 7 closed. Department renames in retrieval: ADR 0069 toggle (query-side variants from the confirmed map, off by default); `evals/renames.py`, 55 probes both directions, retrieval-only: name hit@5 0.818 → 0.855, page hit@5 0.255 → 0.291 (Burlington Engineering/Finance got worse), $0.0001. Done-when met: the second eval table (ABLATION.md › Municipal (transfer)) shows transfer with the municipal toggle (0.933 correct on test). Stage-7 spend ≈ $4.40 of $5. Tests 376 passed.
 - 2026-12-20 — User confirmed all 19 department-rename entries. The map is live for `names_for` (e.g. Development Services ↔ Planning Services ↔ Planning and Development). Using it in retrieval would be a new technique with no questions in the locked set that exercise it; left for the user to decide.
