@@ -505,3 +505,24 @@ def test_sweep_covers_number_at_start_of_verified_claim() -> None:
     out = sweep_numbers(text, ["$257 million of severance charges [C8]"])
     assert "$257 million of severance" in out and "$257 million ⚠" not in out
     assert "$9 million ⚠" in out  # uncovered numbers still get the warning
+
+
+def test_an_input_of_a_cited_calculation_is_never_corrected_to_its_result() -> None:
+    k = CalcRef(
+        id="K1",
+        expression="a - b",
+        formula="1093000000 - 1874000000 = -781000000",
+        result=Decimal("-781000000"),
+    )
+    ev = Evidence(calcs={"K1": k})
+    st, ids, corr, note = check_numeric("to $1,093 million at July 29", ["K1"], ev)
+    assert (st, ids, corr) == ("verified", ["K1"], None) and "input of K1" in note
+    st, _, corr, _ = check_numeric("to $1,500 million at July 29", ["K1"], ev)
+    assert st == "corrected" and corr is not None  # not an input: the old rule applies
+
+
+def test_a_company_called_3m_is_not_three_million() -> None:
+    got = [
+        w.value for w in parse_numbers("3M's FY2018 capex was $1,577 million; 3M Company paid $3M.")
+    ]
+    assert got == [Decimal("1577000000"), Decimal("3000000")]

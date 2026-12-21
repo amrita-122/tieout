@@ -16,7 +16,7 @@ export const STATUS_LABEL: Record<string, string> = {
 /** Split CamelCase concept names: "OperatingCashFlow" → "Operating cash flow". */
 export function conceptLabel(c: string): string {
   const s = c.replace(/([a-z])([A-Z])/g, "$1 $2").replace(/EPS/, "EPS ");
-  return s.charAt(0) + s.slice(1).toLowerCase().replace(/eps /, "EPS ");
+  return (s.charAt(0) + s.slice(1).toLowerCase()).replace(/^Eps /, "EPS ");
 }
 
 export function money(v: string | null, unit: string | null): string {

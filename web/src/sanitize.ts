@@ -17,6 +17,7 @@ const MD_IMAGE = /!\[[^\]]*\]\([^)]*\)/g;
 const MD_LINK = /\[([^\]]+)\]\((?:[^)]*)\)/g;
 const HTML_TAG = /<\/?[a-z][^>]*>/gi;
 const TOKEN = /(\[(?:C|F|K)\d+\]|⚠)/g;
+const CITE_LIST = /\[((?:C|F|K)\d+(?:,\s*(?:C|F|K)\d+)+)\]/g; // "[F1, F2]" → "[F1][F2]"
 const CITE = /^\[(?:C|F|K)\d+\]$/;
 
 export const ALLOWED_HOSTS = ["sec.gov"];
@@ -25,7 +26,9 @@ export function cleanText(text: string): string {
   return text
     .replace(MD_IMAGE, "")
     .replace(MD_LINK, (_m, label: string) => (CITE.test(`[${label}]`) ? `[${label}]` : label))
-    .replace(HTML_TAG, "");
+    .replace(HTML_TAG, "")
+    .replace(CITE_LIST, (_m, ids: string) => ids.split(/,\s*/).map((i) => `[${i}]`).join(""))
+    .replace(/\*\*/g, ""); // bold markers: the text is shown plain
 }
 
 export function segments(text: string | null | undefined): Segment[] {

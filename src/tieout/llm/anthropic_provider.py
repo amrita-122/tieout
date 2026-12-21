@@ -9,7 +9,7 @@ import anthropic
 from pydantic import ValidationError
 
 from tieout.config import get_settings
-from tieout.llm.base import LLMResponse, T, Usage
+from tieout.llm.base import AgentTurn, LLMResponse, Message, T, ToolCall, ToolSpec, Usage
 from tieout.llm.pricing import cost_usd
 
 
@@ -20,9 +20,9 @@ class AnthropicProvider:
         if client is None:
             key = get_settings().anthropic_api_key
             client = (
-                anthropic.Anthropic(api_key=key, max_retries=4)
+                anthropic.Anthropic(api_key=key, max_retries=4, timeout=180.0)
                 if key
-                else anthropic.Anthropic(max_retries=4)
+                else anthropic.Anthropic(max_retries=4, timeout=180.0)
             )
         self.client = client
 
@@ -116,3 +116,67 @@ class AnthropicProvider:
         usage = self._usage(model, resp, time.perf_counter() - t0)
         parsed = resp.parsed_output if resp.stop_reason != "refusal" else None
         return parsed, LLMResponse(text=self._text(resp), usage=usage, stop_reason=resp.stop_reason)
+
+    @staticmethod
+    def _message(m: Message) -> dict[str, Any]:
+        if isinstance(m, str):
+            return {"role": "user", "content": m}
+        if isinstance(m, AgentTurn):
+            return {"role": "assistant", "content": m.raw}  # thinking blocks included, unchanged
+        return {
+            "role": "user",
+            "content": [
+                {
+                    "type": "tool_result",
+                    "tool_use_id": o.call_id,
+                    "content": o.content,
+                    "is_error": o.is_error,
+                }
+                for o in m
+            ],
+        }
+
+    def converse(
+        self,
+        *,
+        model: str,
+        system: str,
+        messages: list[Message],
+        tools: list[ToolSpec],
+        allow_tools: bool = True,
+        max_tokens: int = 4096,
+        effort: str | None = None,
+    ) -> AgentTurn:
+        """One turn of a tool-use conversation. `allow_tools=False` keeps the tool list
+        (so the cached prefix stays valid) but makes the model answer in text."""
+        kw: dict[str, Any] = {
+            "model": model,
+            "max_tokens": max_tokens,
+            "system": system,
+            "messages": [self._message(m) for m in messages],
+            "tools": [
+                {
+                    "name": t.name,
+                    "description": t.description,
+                    "input_schema": t.schema,
+                    "strict": True,
+                }
+                for t in tools
+            ],
+            "tool_choice": {"type": "auto" if allow_tools else "none"},
+            "cache_control": {"type": "ephemeral"},  # each turn re-reads the one before it
+        }
+        if effort:
+            kw["output_config"] = {"effort": effort}
+        t0 = time.perf_counter()
+        resp = self.client.messages.create(**kw)
+        usage = self._usage(model, resp, time.perf_counter() - t0)
+        return AgentTurn(
+            text=self._text(resp),
+            calls=[
+                ToolCall(b.id, b.name, dict(b.input)) for b in resp.content if b.type == "tool_use"
+            ],
+            usage=usage,
+            stop_reason=resp.stop_reason,
+            raw=resp.content,
+        )

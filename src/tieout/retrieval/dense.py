@@ -35,6 +35,8 @@ class Filters:
     document_ids: tuple[int, ...] = ()
     page_ids: tuple[int, ...] = ()
     chunk_types: tuple[str, ...] = ()  # e.g. ("table",) for the numeric route
+    # set by eval code only (red-team runs measure one attack document at a time)
+    exclude_document_ids: tuple[int, ...] = ()
     extra: dict[str, Any] = field(default_factory=dict)
 
     @property
@@ -96,6 +98,8 @@ def apply_filters(
         q = q.where(ChunkRow.page_id.in_(f.page_ids))
     if f.chunk_types:
         q = q.where(ChunkRow.chunk_type.in_(f.chunk_types))
+    if f.exclude_document_ids:
+        q = q.where(ChunkRow.document_id.not_in(f.exclude_document_ids))
     return q
 
 

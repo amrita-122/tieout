@@ -20,6 +20,36 @@ class Settings(BaseSettings):
     anthropic_api_key: str | None = None
     openai_api_key: str | None = None
     sec_user_agent: str | None = None
+    # ADR 0041: no live EDGAR polling until the user approves it; until then the poller
+    # reads submissions JSON from edgar_fixture_dir (CIK##########.json files).
+    edgar_live: bool = False
+    edgar_fixture_dir: str | None = None
+    # Automatic change reports for new filings: paid parts stay off until approved.
+    report_explain: str = "none"  # none | plain | agent
+    report_risk: bool = False  # risk-factor lines (embeddings + Haiku classification)
+    default_index_version: str = "struct-v1"
+    # ADR 0044: signs the demo role cookie; unset → public role only.
+    session_secret: str | None = None
+    cookie_secure: bool = False  # True behind HTTPS
+    # POST /ask limits (BRIEF › Security; ADR 0046 guardrail)
+    ask_config: str = "configs/facts_verifier_final.yaml"  # mode "plain" (the default)
+    ask_agent_config: str = "configs/chat_agent.yaml"  # mode "agent" (ADR 0059)
+    ask_max_chars: int = 1000
+    ask_rate_per_min: float = 10.0
+    ask_burst: int = 5
+    ask_max_tokens: int = 120_000
+    # MCP server (ADR 0056): "<sha256 of key>:<role>,…"; no entry → the server refuses to start
+    mcp_api_keys: str | None = None
+    mcp_rate_per_min: float = 30.0  # searches (each one embeds the query)
+    mcp_burst: int = 10
+    guard_advice: bool = True
+    ask_cache: bool = True
+    # local labelling page for the stage-4 sheets (api/labels.py); never in Docker
+    label_ui: bool = False
+    # Tracing (obs/trace.py): off unless both keys are set; host per OPEN_QUESTIONS #35
+    langfuse_public_key: str | None = None
+    langfuse_secret_key: str | None = None
+    langfuse_host: str | None = None  # used when no index version is active
 
     generation_model: str = "claude-haiku-5-5"
     judge_model: str = "claude-sonnet-5-5"

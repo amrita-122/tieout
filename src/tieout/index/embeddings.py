@@ -5,6 +5,7 @@ from __future__ import annotations
 import time
 from collections.abc import Sequence
 from functools import lru_cache
+from typing import Protocol
 
 import tiktoken
 from openai import OpenAI
@@ -15,6 +16,14 @@ from tieout.llm.pricing import cost_usd
 
 MAX_INPUTS_PER_REQUEST = 256
 MAX_TOKENS_PER_INPUT = 8191
+
+
+class EmbedderLike(Protocol):
+    """What indexing needs from an embedder (tests pass fakes)."""
+
+    model: str
+
+    def embed(self, texts: Sequence[str]) -> tuple[list[list[float]], Usage]: ...
 
 
 @lru_cache
@@ -39,7 +48,7 @@ class Embedder:
         if self._client is None:
             if not self._api_key:
                 raise RuntimeError("OPENAI_API_KEY is not set (put it in .env)")
-            self._client = OpenAI(api_key=self._api_key, max_retries=5)
+            self._client = OpenAI(api_key=self._api_key, max_retries=5, timeout=60.0)
         return self._client
 
     def embed(self, texts: Sequence[str]) -> tuple[list[list[float]], Usage]:

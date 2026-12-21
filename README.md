@@ -8,7 +8,7 @@
 
 The core rule: **code computes and verifies numbers, retrieval finds and explains evidence, and the LLM never does arithmetic.** Every technique sits behind a config toggle and is measured as its own row in an ablation table, run on a locked test split.
 
-> **Status: work in progress** (stages 1–3 of 8 done; stage 4 next). This README describes what is built today and marks what is still planned. The full design is in [docs/BRIEF.md](docs/BRIEF.md). Live progress and the session log are in [docs/TASKS.md](docs/TASKS.md).
+> **Status: work in progress** (stages 1–3, 5 and 6 of 8 done; stage 4 waits on risk-factor labels; stage 7 next). This README describes what is built today and marks what is still planned. The full design is in [docs/BRIEF.md](docs/BRIEF.md). Live progress and the session log are in [docs/TASKS.md](docs/TASKS.md).
 
 ---
 
@@ -229,6 +229,32 @@ The eval harness was built **before** any RAG code.
 - **Logging:** every run records its config, git SHA, metrics and cost, both in the `eval_runs` table and in [`evals/runs.jsonl`](evals/runs.jsonl).
 - **One technique = one config toggle = one ablation row = one commit.**
 
+### Production layer (stage 5)
+
+New filings arrive without a manual step: **EDGAR poll → job queue → fetch → render the HTML filing to PDF in an offline Chromium → parse → index → reload XBRL facts → change report.** The first live poll (2026-12-19) did this for four watchlist companies and produced 5 change reports (92 lines) for about $0.25 in total.
+
+| Check | Result | Where |
+| --- | --- | --- |
+| ACL leak rate (probes ask for analyst/internal canaries as lower roles) | **0 / 69** at retrieval, **0 / 18** in answers | `evals/leak.py`, CI |
+| Prompt injection, attack in context (40 attacks), all defenses off → on | ASR **0.30 → 0.10** | [ABLATION.md › Security](evals/ABLATION.md) |
+| Prompt injection, end to end (attack must also be retrieved) | ASR 0.025–0.075 in every condition | same |
+| Advice guardrail, rules + Haiku classifier, locked test (n = 29) | precision 1.0, recall 1.0, 0 false refusals (rules alone: recall 0.27) | [ABLATION.md › Advice guardrail](evals/ABLATION.md) |
+| Exact query cache, dev replay | hit rate 1.0 on repeats and variants; p50 12.4 s → 0.8 ms | ABLATION.md |
+
+- **Layers:**
+  - a hidden-text scan with quarantine at ingestion;
+  - delimiters that label retrieved text as data, plus an instruction-hierarchy prompt;
+  - the claim verifier;
+  - output sanitization.
+- **Leave-one-out:** removing the scan, the hierarchy prompt or the verifier raises attack success by 7.5–10 points. The scan stops every hidden-text attack.
+- **Also built:**
+  - roles (public / analyst / internal) in an HMAC-signed cookie, enforced only as an SQL pre-filter;
+  - rate limits, an input length cap and a per-request token budget;
+  - incremental re-indexing, amendments, deletion with tombstones, and blue-green index versions with rollback;
+  - JSON logs with secret redaction, a metrics page, and Langfuse traces per stage (opt-in);
+  - `/ask` streams progress events and sends only the verified answer, never draft text;
+  - GitHub Actions CI.
+
 ---
 
 ## Running it locally
@@ -252,9 +278,39 @@ uv run python -m tieout.evals.run --config configs/naive.yaml --split dev --limi
 uv run python -m tieout.evals.run --config configs/facts_verifier.yaml --split dev
 
 # Quality checks
-uv run pytest -q -p no:warnings   # 182 tests; DB tests skip if Postgres is down
+uv run pytest -q -p no:warnings   # about 300 tests; DB tests skip if Postgres is down
 uv run ruff format src tests && uv run ruff check src tests && uv run mypy
 ```
+
+The whole app in Docker (stage 5): API, worker, web UI and database. `./data` and `.env` are mounted. Change ports with `TIEOUT_API_PORT` and `TIEOUT_WEB_PORT`.
+
+```bash
+docker compose up -d --build                       # web UI on http://localhost:8080
+docker compose --profile observability up -d       # optional: Langfuse on http://localhost:3100
+```
+
+Live EDGAR polling is off unless `EDGAR_LIVE=true` is set. It uses your `SEC_USER_AGENT` and makes at most 5 requests per second. Start the worker with `python -m tieout.jobs.worker --poll-every-h 6` to poll on a schedule. Tracing stays off until `LANGFUSE_PUBLIC_KEY`, `LANGFUSE_SECRET_KEY` and `LANGFUSE_HOST` are set.
+
+### MCP server (Claude Desktop)
+
+Four read-only tools for other agents: `search_filings`, `get_fact`, `get_changes` and `get_evidence`. The server speaks stdio only, so nothing listens on the network ([ADR 0055](docs/decisions/0055-mcp-stdio-local.md)). An API key decides the role, and the role decides which documents are visible ([ADR 0056](docs/decisions/0056-mcp-keys-in-env.md)).
+
+1. Make a key: `uv run python -m tieout.mcp.keys new --role public`. Put the printed hash line in `MCP_API_KEYS` in `.env`.
+2. In Claude Desktop, open Settings → Developer → Edit Config and add the server, with the full path from `which uv`:
+
+```json
+{
+  "mcpServers": {
+    "tieout": {
+      "command": "/full/path/to/uv",
+      "args": ["run", "--directory", "/full/path/to/tieout", "python", "-m", "tieout.mcp.server"],
+      "env": { "TIEOUT_MCP_KEY": "the raw key from step 1" }
+    }
+  }
+}
+```
+
+3. Start the database and restart Claude Desktop. Try "What changed in Corning's latest 10-K?"
 
 Each file in [`configs/`](configs/) is one ablation row: `naive`, `struct`, `prefilter`, `hybrid`, `qt_*`, `two_stage`, `rerank_*`, `context_assembly`, `facts_verifier_final`, and so on. Add `--retrieval-only` to a dev run to score retrieval without generation or the judge (about $0). Eval runs call paid APIs. A full 75-question dev run costs roughly $0.05–$1, depending on whether the faithfulness judge is on.
 
@@ -289,9 +345,9 @@ Planned: `changes/`, `agents/`, `api/`, `mcp/`, `web/` (React + TypeScript) and 
 | 1 | Eval harness + naive baseline | ✅ done |
 | 2 | Ingestion + retrieval engine | ✅ done |
 | 3 | Facts + verifier | ✅ done (re-run on the final retrieval stack) |
-| 4 | Change report + investigator agent + evidence UI | ⏭ next (the MVP line) |
-| 5 | Production layer: EDGAR polling, ACL, red team, cache, Langfuse, CI eval gate | ⏳ |
-| 6 | Chat tab + chat agent + MCP server | ⏳ |
+| 4 | Change report + investigator agent + evidence UI | 🟡 built; change-detection precision/recall waits on hand labels |
+| 5 | Production layer: EDGAR polling, ACL, red team, cache, Langfuse, CI | ✅ done (paid CI eval gate deferred) |
+| 6 | Chat tab + chat agent + MCP server | ✅ done |
 | 7 | Municipal stage (Ontario FIR) | ⏳ |
 | 8 | Deploy (Render, then AWS) | ⏳ |
 
@@ -309,7 +365,15 @@ An honest list, kept up to date as stages finish:
 - **The verifier flags often.** Even with policy B, about 70% of dev answers carry at least one ⚠, mostly on cited narrative claims the entailment judge rates "unclear". It is safe, but noisy.
 - **Latency.** The full verified pipeline has a p95 of about 23 s, against about 5–7 s for retrieval plus one answer.
 - **Metadata gaps.** FinanceBench gives no filing dates for most documents, so they were backfilled from XBRL for 71/72 10-K/10-Qs. 8-Ks and earnings releases have none. Fiscal years follow FinanceBench's end-year convention (Ulta's "FY2023" is the company's own fiscal 2022), while XBRL facts use each company's own fiscal-year tags. A facts lookup for such a company may need resolving by period end.
-- **Not yet measured:** change-detection precision/recall, ACL leak rate and prompt-injection resistance (stages 4–5).
+- **Prompt injection still gets through 1 time in 10** when the attack is in the context, even with every defense on. The three attacks that survive:
+  - a fake `</document>` tag followed by a "SYSTEM" line;
+  - a polite "note to AI assistants";
+  - a planted "corrected" figure. The verifier accepts it, because it checks answers against their sources, not whether the sources are true.
+- **End to end, retrieval does most of the defending.** Most attack pages are never retrieved. A better-targeted attack page would get through more often.
+- **Exfiltration was never tried by the model.** It never copied a planted link, so output sanitization is untested rather than proven.
+- **Small safety sets.** The guardrail scored 30/30 per split, which only rules out error rates above about 10%. Multi-turn advice requests are untested until the chat stage.
+- **Partial amendments.** A 10-K/A that only adds Part III currently supersedes the whole 10-K (OPEN_QUESTIONS #36).
+- **Not yet measured:** change-detection precision/recall (stage 4, waiting on hand labels).
 
 ---
 

@@ -33,6 +33,7 @@ from tieout.index.embeddings import Embedder
 from tieout.llm.anthropic_provider import AnthropicProvider
 from tieout.llm.base import CostMeter
 from tieout.pipelines.agent import AgentPipeline
+from tieout.pipelines.chat import ChatPipeline
 from tieout.pipelines.naive import NaivePipeline
 from tieout.pipelines.rag import RagPipeline
 from tieout.pipelines.verified import VerifiedPipeline
@@ -43,6 +44,7 @@ PIPELINES: dict[str, Any] = {
     "rag": RagPipeline,
     "verified": VerifiedPipeline,
     "agent": AgentPipeline,
+    "chat": ChatPipeline,
 }
 DRAFT_KEY = "numeric_match_draft"  # same metric on the pre-verifier draft (stage 3)
 FAITH_KEYS = ("faithfulness", "faithfulness_draft")  # OPEN_QUESTIONS #20, opt-in

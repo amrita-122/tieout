@@ -5,6 +5,16 @@ Format: the problem, the options, Claude's recommendation, the stage where it bl
 
 ## Open
 
+- **#40. CI eval gate (stage 5; "CI fails on regression").** `.github/workflows/ci.yml` runs lint, types, migrations, all tests (incl. the ACL leak tests) and the web checks, with no secrets. A dev-subset eval gate needs ANTHROPIC_API_KEY and OPENAI_API_KEY as GitHub repo secrets. It would cost ≈ $0.01–0.03 per CI run, for retrieval-only page R@5 on a fixed 15-question dev subset plus the guardrail rules. It also needs a CI database with the corpus. Options:
+  - A. Retrieval-only gate on a small fixture index built in CI (≈ $0.01/run for query embeddings; OpenAI secret only).
+  - B. Gate against a hosted DB snapshot (needs a paid resource).
+  - C. No paid gate in CI; run the gate locally before merging (`python -m tieout.index.versions gate`).
+  **Recommendation:** C until the repo is pushed, then A. Adding secrets and pushing are both your call.
+
+
+- **#36. Partial amendments (stage 5; affects retrieval once live filings flow in).** BRIEF: "an amendment replaces its original". Implemented exactly that (`changes/amend.py`). But many 10-K/As only add Part III (executive pay, governance), or fix one exhibit. Superseding the full 10-K with one of those removes its MD&A and financial statements from retrieval and reports.
+  - *Option A (recommended):* supersede only when the amendment is complete, judged by a rule such as page count ≥ 50% of the original's, or containing Items 7 and 8. A partial amendment stays active next to its original and is never used as a comparison base.
+  - *Option B:* keep BRIEF's rule as is.
 - **#33. ✓ badge when the text still shows a ⚠ (stage 4; display and metric definition).** A line is ✓ when every claim the splitter extracted verifies. A number the splitter did not extract (often in a hedging sentence like "the excerpts do not quantify how much of the $304,000,000 …") still gets a ⚠ from the sweep. So 4 of 122 ✓ lines show a ⚠ in their text. Separately, `parse_numbers` reads "COVID-19" as −19.
   - *Option A (recommended):* ✓ also requires no ⚠ in the rendered text; otherwise the line is ⚠ (in agent mode, that triggers a retry). Also fix the "COVID-19"-style parse (a hyphen after a letter is not a minus sign). This changes the ✓ definition in METRICS.md. The explanation rows would need re-running (≈ $0.55 for agent on dev + test, without faithfulness) to report rates under the new rule.
   - *Option B:* keep the definition, and add a UI note explaining the ⚠ on a ✓ line.
@@ -29,6 +39,25 @@ Not decided; parked by the user on 2026-12-15. Each needs the user's approval (a
   - *Do first (free, dev only):* check the 17 gold-in-context abstentions: strict cite-or-abstain prompt vs broken table chunks (e.g. PAYPAL_2022_10K p.61 balance-sheet chunk has "Current liabilities:" with no line items) vs the model. Fixing chunks or the prompt may be cheaper than Opus.
 
 ## Resolved
+
+- **#45 Chat: pipeline or agent** → both, chosen per request (default pipeline), after the red-team and leak probes on the agent (0/40, 0/40, 0/18). Decided 2026-12-20, [ADR 0059](decisions/0059-chat-mode-toggle.md).
+- **#41 MCP setup** → stdio, local only; add the `mcp` dependency. Decided 2026-12-19, [ADR 0055](decisions/0055-mcp-stdio-local.md).
+- **#42 MCP keys** → SHA-256 hashes → role in `.env`. Decided 2026-12-19, [ADR 0056](decisions/0056-mcp-keys-in-env.md).
+- **#43 Chat turns** → single-turn, pre-filled from a change. Decided 2026-12-19, [ADR 0057](decisions/0057-single-turn-chat.md).
+- **#44 Chat-agent eval spend** → up to $4: dev, one dev re-run, test. Decided 2026-12-19, [ADR 0058](decisions/0058-chat-agent-eval-spend.md).
+- **#39 Stream /ask?** → A: progress events over SSE, then the verified answer as one event. Decided 2026-12-19, [ADR 0052](decisions/0052-ask-streams-progress.md).
+- **#35 Langfuse self-hosting** → A: opt-in Compose profile `observability`. Decided 2026-12-19, [ADR 0053](decisions/0053-langfuse-opt-in-profile.md).
+- **#38 Advice-guardrail set review** → approved as drafted, incl. the borderline labels. Decided 2026-12-19, [ADR 0051](decisions/0051-guardrail-set-v1-approved.md).
+- **#37 Red-team set review** → set v1 approved, the 4 unreachable attacks kept; run in two modes (end-to-end and attack-in-context); no split, v1 reported as measured. Decided 2026-12-17, [ADR 0050](decisions/0050-redteam-set-v1-and-modes.md).
+- **ACL roles** → nested scopes, HMAC-signed role cookie. Decided 2026-12-16, [ADR 0044](decisions/0044-acl-roles.md).
+- **Red-team method** → Claude drafts ≈ 40 SYNTHETIC attacks + leak probes, user reviews, canary scoring, separate `redteam-v1` index. Decided 2026-12-16, [ADR 0045](decisions/0045-red-team-method.md).
+- **Advice guardrail** → rules + Haiku classifier, ≈ 60-prompt labelled set. Decided 2026-12-16, [ADR 0046](decisions/0046-advice-guardrail.md).
+- **First-poll scope** → next comparable 10-K for 3–4 watchlist companies, then a cursor. Decided 2026-12-16, [ADR 0047](decisions/0047-poll-scope.md).
+- **Stage-5 schema** → jobs, tombstones, cache_entries columns; entities.poll_cursor. Decided 2026-12-16, [ADR 0048](decisions/0048-stage-5-schema.md).
+- **#34 Job queue** → own `jobs` table + worker (SKIP LOCKED, retries, lease-based stalled-job recovery); no Procrastinate. Decided 2026-12-16, [ADR 0043](decisions/0043-own-job-queue.md).
+- **Stage order** → stage 5 starts on a branch cut from stage 4; stage 4 closes when the labels arrive. Decided 2026-12-16, [ADR 0040](decisions/0040-stage-5-before-stage-4-closeout.md).
+- **EDGAR polling** → built against fixtures; ask before the first live poll. Decided 2026-12-16, [ADR 0041](decisions/0041-edgar-polling-fixtures-first.md).
+- **Stage-5 tooling** → Playwright + Chromium, self-hosted Langfuse, GitHub Actions workflow (no push). Decided 2026-12-16, [ADR 0042](decisions/0042-stage-5-tooling.md).
 - **#31 Change-detection metric definitions** → approved as drafted; the materiality rule is a fixed product setting (not tuned); risk-matching parameters are tuned on dev. Decided 2026-12-15, [ADR 0038](decisions/0038-change-detection-metrics.md).
 - **#32 Stage-4 paid runs** → one batch, user cap $7, enforced at $6.00 because the account balance is $6.60; prompt caching for the judge's shared context. Decided 2026-12-15, [ADR 0039](decisions/0039-stage-4-spend-batch.md).
 - **Stage-4 dependencies** → langgraph, fastapi, uvicorn, scipy (explicit); web: Vite + React + TS + react-router + vitest; evidence pages as pypdfium2 PNG renders with CSS highlight boxes (no react-pdf). Decided 2026-12-15, [ADR 0034](decisions/0034-stage-4-dependencies.md).

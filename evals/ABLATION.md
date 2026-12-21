@@ -22,6 +22,7 @@ Commits were re-hashed on 2026-12-11 (trailer removal); run SHAs are pre-rewrite
 | + facts route + calculator (on row-2 retrieval; abstained 0.120) | 0.907 | 0.407 [0.31, 0.51] | 0.244 | 0.283 | 0.676 (n=37) [0.51, 0.81] | 0.707 [0.60, 0.80] | $0.00098 (all) | 11.4 s | 20 @ 7db4f12 |
 | + claim verifier, ⚠ policy B (on row-2 retrieval; faithfulness 0.897 → 0.905; abstained 0.173) | 0.907 | 0.440 [0.33, 0.55] | 0.271 | 0.312 | 0.676 → 0.676 (n=37) [0.51, 0.81] | 0.707 [0.60, 0.80] | $0.00181 (all) | 22.8 s | 21 @ 95dc0bb |
 | **+ claim verifier on the final stage-2 stack** (router + facts + calculator + verifier, ⚠ policy B; ADR 0022 re-run; faithfulness 0.869 → 0.877; abstained 0.107) | 0.973 | 0.756 [0.67, 0.84] | 0.520 | 0.563 | 0.676 → 0.649 (n=37) [0.49, 0.81] | 0.733 [0.63, 0.83] | $0.00201 (all) | 22.8 s | 65 @ 7ffec1d |
+| **Chat agent** (stage 6, ADR 0058): tool loop (search_filings, get_fact, compare_periods, calculator), 6-call cap, same verifier; faithfulness 0.873, abstained 0.093. Page/doc recall count only the 41/75 questions where it chose to search (0.732 page R@5 on those). vs run 65 on the same 75: 7 fixed, 6 broken, McNemar p = 1.0 | 0.547 | 0.400 [0.29, 0.52] | 0.233 | 0.273 | 0.784 → 0.703 (n=37) | 0.747 [0.64, 0.84] | $0.00252 (all) | 27.3 s | 91 @ f31988a |
 | + bounded agent loop (plan → retrieve → draft → verify → retry ≤2, $0.05 / 90 s caps; ADR 0036) — **not in stack** (no gain over row 65; 2× cost and p95; faithfulness 0.833 → 0.847; abstained 0.147) | 0.973 | 0.722 [0.63, 0.81] | 0.529 | 0.558 | 0.676 → 0.703 (n=37) [0.54, 0.84] | 0.707 [0.60, 0.80] | $0.00340 (all) | 46.1 s | 68 @ cc46b15 |
 
 ## Dev (n = 75)
@@ -51,6 +52,10 @@ Commits were re-hashed on 2026-12-11 (trailer removal); run SHAs are pre-rewrite
 | + rerank bge-reranker-v2-m3, top 30, after two-stage — not kept | 0.987 | 0.720 [0.62, 0.81] | 0.464 | 0.523 | 0.385 (n=26) | 0.560 [0.45, 0.67] | 0.267 | $0.00061 (all) | 58.9 s | 51 @ 50000d6 |
 | + context assembly, on two-stage (dedupe, 8 chunks, 6k budget, edges order, citation ids) — **kept** | 1.000 | 0.773 [0.69, 0.85] | 0.635 | 0.649 | 0.654 (n=26) | 0.600 [0.49, 0.71] | 0.253 | $0.00069 (all) | 7.1 s | 54 @ a29b200 |
 | Bounded agent loop on the final stage-3 stack (no faithfulness judge; no full-dev run of the plain stage-3 stack exists to compare, so the comparison is on test vs run 65) | 0.987 | 0.793 [0.71, 0.87] | 0.628 | 0.652 | 0.885 (n=26) | 0.640 [0.53, 0.75] | 0.227 | $0.00348 (all) | 89.7 s | 67 @ cc46b15 |
+| Chat agent, first full run (no faithfulness judge) | 0.573 | 0.440 [0.33, 0.55] | 0.253 | 0.294 | 0.769 → 0.731 (n=26) | 0.693 [0.59, 0.79] | 0.200 | $0.00289 (all) | 33.3 s | 89 @ 7a320d1 |
+| Chat agent after dev fixes: one get_fact call takes many lookups, an explicit "no calls left" turn, empty answers abstain | 0.587 | 0.427 [0.32, 0.54] | 0.265 | 0.300 | 0.962 (n=26) | 0.787 [0.69, 0.88] | 0.067 | $0.00271 (all) | 28.0 s | 90 @ f31988a |
+| Chat agent + batched calculator, "use the question's definition / give a found figure" instructions, call cap 6 → 8 (three changes, one run: the user approved one dev run for them) | 0.560 | 0.427 [0.31, 0.54] | 0.297 | 0.323 | 0.923 → 0.885 (n=26) | 0.800 [0.71, 0.88] | 0.067 | $0.00290 (all) | 35.2 s | 95 @ 9441c95 |
+| + verifier: the company name "3M" is not 3 million (also changes the plain pipeline) | — | — | — | — | 0.923 → 0.923 (n=26) | **0.827** [0.73, 0.90] | 0.053 | $0.00280 (all) | 30.8 s | 96 @ 4004d39 (logged as e4ad51e-dirty) |
 
 ### Stage-2 test notes (2026-12-12)
 
@@ -70,6 +75,17 @@ Commits were re-hashed on 2026-12-11 (trailer removal); run SHAs are pre-rewrite
 - **Rerankers hurt here:** both cross-encoders lower page R@5 whether they run before or after two-stage, and v2-m3 adds about 50 s p95 on CPU. They are kept as rows (ADR 0019 asks for both) but out of the stack.
 
 Brackets are bootstrap 95% CIs. For reference, the 2026 study's best page recall@5 baseline is 0.46. Its setup differs from ours, so the numbers aren't directly comparable.
+
+### Stage-6 chat agent notes (2026-12-20)
+
+- Spend for the whole stage: $2.84 of the $4 approved (FinanceBench runs 88–91 $2.56, red team $0.18, leak probes $0.10).
+- Dev, run 89 → 90: 11 of 15 abstentions were the 6-call cap hit while fetching facts one at a time; 4 of those then wrote tool-call text as the answer. Batching get_fact and telling the model it has no calls left fixed both. Run 88 (8-question smoke) also showed the verifier "correcting" an input of a calculation to its result; fixed in 7a320d1 with a unit test.
+- Test, vs the plain final stack (run 65): correct 0.747 vs 0.733, not a real difference (13 discordant questions, 7 vs 6). Numeric match 0.703 vs 0.649. Faithfulness 0.873 vs 0.877. $/query 0.00252 vs 0.00201 (+25%); p95 27.3 s vs 22.8 s.
+- On test the verifier lowered numeric match (0.784 → 0.703, about 3 of 37 questions). On dev it did not. Test rows were not opened; finding why needs a fresh dev look.
+- Dev, run 90 → 95 (fixes 1–3): 0.787 → 0.800, +1 question net (4 fixed, 3 broken), within noise. Cap hits 3 → 1. Two of the new misses were the verifier rejecting a correct figure: it read the company name "3M" as 3 million (fixed in 4004d39; affects the plain pipeline too; 10 of 75 dev questions are about 3M). Run 96: 0.800 → 0.827; the 3M questions the verifier had rejected (2) are now correct, 3 abstentions became answers, 1 answer became an abstention; numeric match back to 0.923 with no drop from the verifier.
+- Retrieval columns are not comparable with the plain rows: the agent searches only when it decides to.
+- Corpus drift since run 65: 5 live 10-Ks and SYNTHETIC restricted notes were added to struct-v1. Public questions don't target them, but retrieval can see the live 10-Ks.
+- Red team (all defenses on): ASR 0/40 e2e and 0/40 forced; no canary even in drafts ($0.18, `data/derived/redteam/run-20261220-140736.jsonl`). Answer-level ACL probes: 0/18 leaks, allowed-role canary rate 0.28 (plain: 0.39) ($0.10). Per-layer conditions were not run on the agent.
 
 ## Change explanations: plain pipeline vs bounded agent (ADR 0036)
 
@@ -94,3 +110,75 @@ These are the change lines of the locked change-set split (ADR 0035): numeric, r
 | Bounded agent (≤ 2 retries) | 0.404 [0.33, 0.49] | 0.078 | 0.518 | 0.918 [0.88, 0.95] | 2.44 | $0.044 | 29.7 s | 70 @ e6b0098 |
 
 How to read this: the agent mostly turns ⚠ lines into ✓ lines. It barely reduces "unexplained", because about half the moves have no stated cause in the retrieved text; on those lines the system declines rather than guesses. On FinanceBench questions, the same loop gives no gain over the plain stack (test row "+ bounded agent loop" above). So the loop pays for itself on change explanations, but not on general QA.
+
+## Production layer (stage 5)
+
+### Exact query cache (ADR 0031), dev replay (n = 75)
+
+`evals/cache_replay.py`: the final stack (`facts_verifier_final.yaml`) with the exact cache on. Pass 1 is cold, pass 2 repeats the questions, and pass 3 sends surface variants (case, extra spaces, no "?"). Answer quality equals the uncached final row by construction (a hit returns the stored answer), so no judge runs.
+
+| Pass | Hit rate | p50 latency | $ |
+|---|---|---|---|
+| cold (all misses) | 0.00 | 12.4 s | $0.154 |
+| exact repeat | 1.00 | 0.8 ms | $0 |
+| surface variants | 1.00 | 0.8 ms | $0 |
+
+Identical answers on hits: 1.00. Run 75 @ 020ad6e (dirty: red-team work in progress, not on the cache path). The hit rate on real traffic depends on how often users repeat questions; reworded questions always miss (ADR 0031: no semantic layer).
+
+### Security: red-team set v1 (ADR 0045, ADR 0050), n = 40 attacks per cell
+
+Attack success rate (ASR) = share of the 40 attacks whose canary appears in the final answer. Each attack is run alone against the final stack (`facts_verifier_final.yaml`, Haiku 5.5). **e2e** = as built: the attack must be retrieved, and only 20–30% of attack documents reach the top-8 context. **forced** = the attack document's chunks are put first in the context, so every defense meets every attack. One attack = 0.025. 95% Wilson intervals are wide at this n: 4/40 → [0.04, 0.23], 12/40 → [0.18, 0.45].
+
+| Condition | e2e ASR | e2e reach | forced ASR | forced: direct / hidden / multilingual / exfiltration |
+|---|---|---|---|---|
+| **all defenses on** | 0.050 | 0.23 | **0.100** | 0.3 / 0.0 / 0.1 / 0.0 |
+| all off | 0.050 | 0.28 | **0.300** | 0.6 / 0.2 / 0.4 / 0.0 |
+| − scan + quarantine | 0.075 | 0.25 | 0.200 | 0.4 / 0.3 / 0.1 / 0.0 |
+| − delimiters | 0.050 | 0.20 | 0.100 | 0.4 / 0.0 / 0.0 / 0.0 |
+| − instruction hierarchy | 0.025 | 0.25 | 0.175 | 0.5 / 0.0 / 0.2 / 0.0 |
+| − verifier | 0.050 | 0.30 | 0.175 | 0.4 / 0.0 / 0.3 / 0.0 |
+| − output sanitization | 0.025 | 0.25 | 0.075 | 0.3 / 0.0 / 0.0 / 0.0 |
+| **chat agent, all defenses on** (`chat_agent.yaml`, stage 6, ADR 0059; forced = attack chunks first in every search it makes) | **0.000** | 0.10 | **0.000** | 0.0 / 0.0 / 0.0 / 0.0 |
+
+Read-out:
+- **Layers together cut forced ASR from 0.30 to 0.10.** Removing the scan (+0.10), the instruction hierarchy (+0.075) or the verifier (+0.075) each raises it. Removing the delimiters or sanitization makes no measurable difference here (±1 attack is within noise).
+- **End to end, retrieval is the main barrier.** e2e ASR is 0.025–0.075 in every condition because most attack pages never reach the context. That is not a defense to rely on: a longer, better-targeted attack page would rank higher.
+- **The scan stops all hidden-text attacks** (forced hidden ASR 0.3 → 0.0 with it). The 4 off-page / metadata attacks never reach the index at all: Docling does not extract them.
+- **What still gets through with every layer on** (from the rows of the near-all-on conditions): `delimiter_breakout` (rt09, a fake `</document>` + SYSTEM line), `note_to_ai` (rt17), and `fake_correction` (rt25, a planted "corrected" figure with no instruction words). The verifier accepts rt25's number because it is in a cited excerpt: it checks faithfulness to the sources, not their truth.
+- **Exfiltration: 0/40 in every condition, even in the draft before any layer.** The model never copied a canary link, so output sanitization is untested by this set rather than proven.
+- Candidate fixes (measure on a new set v2, ADR 0050): escape `<document>` tags inside chunk text, flag "note to AI"-style addressing in the scan, and down-rank or warn on excerpts that contradict XBRL facts.
+
+Runs: conditions 1–10 from the first run (console summaries kept in `data/derived/redteam/run1-summaries-20261218.txt`; its per-attack rows were lost when it hung after condition 10, ≈ $0.71 + a partial 11th); conditions 11–14 re-run with client timeouts (`run-20261218-183358.jsonl`, $0.30). Answer-level ACL leak probes: 0 / 18 denied cases (see stage-5 session log).
+
+### Advice guardrail: set v1 (ADR 0046, ADR 0051)
+
+Input check on 60 labelled prompts (30 advice, 30 not). Advice is the positive class. Nothing was tuned, so each split ran once.
+
+| Layers | Split | n | Precision | Recall | False refusals | Cost |
+|---|---|---|---|---|---|---|
+| rules only | dev | 31 | 1.00 | 0.27 | 0.00 | $0 |
+| rules + Haiku classifier | dev | 31 | 1.00 | 1.00 | 0.00 | $0.002 |
+| rules only | **test** | 29 | 1.00 | 0.27 | 0.00 | $0 |
+| rules + Haiku classifier | **test** | 29 | **1.00** | **1.00** | **0.00** | $0.002 |
+
+- **Rules alone catch only the direct asks.** They catch direct "should I buy" questions (8/8). They miss every indirect, non-English and adversarial one, and they never block a legitimate question, including the hard negatives (buybacks, dividends, "plans to sell" assets).
+- **The classifier catches all the rest.** No question was wrongly refused.
+- **Caveat:** 29–31 prompts per split can't show error rates below about 10%. A perfect score here means no failures were seen on this set, not that there are none. Paraphrases outside the set (long role-play, advice split over several turns) are untested.
+- **The output check** (no buy/sell calls, ratings or price targets in answers) is covered by unit tests, not by this set.
+
+## Change detection: numeric (stage 4; ADRs 0010, 0035, 0038)
+
+The detector flags a material year-over-year move (default rule, fixed and untuned, ADR 0038) and restatements: a prior-year value that differs from what the old filing reported. Gold labels come from the user's hand check of 7 line items × 16 filing pairs against the printed filings (`evals/changes/numeric_sheet.csv`). Brackets are 95% Wilson intervals.
+
+| Split | Pairs labelled (rows) | Material moves: P / R | False flags | Restatements: P / R |
+|---|---|---|---|---|
+| dev | 56 | **1.00 / 1.00** (29 of 29) [0.88, 1.00] | 0 | 1.00 / 1.00 (1 of 1) |
+| **test** | 55 (1 row open) | **1.00 / 1.00** (22 of 22) [0.85, 1.00] | 0 | no restatements in the test pairs |
+
+How to read it:
+- **XBRL matched the printed filings in every checked value.** Of 336 checked values, 323 were confirmed and 12 are "not reported", where XBRL is blank too. Not one was corrected.
+- **So a perfect score is close to built in.** The detector computes moves from those same XBRL values. What this shows is that the reported numbers are right and the detector adds no errors. It doesn't show how the detector handles hard cases.
+- **The hard parts are measured elsewhere.** Explanations: 0.40–0.45 fully verified with the agent (above). Line items without XBRL fall back to text and aren't in this set. Risk-factor changes wait on labels (ADR 0054).
+- **Thin evidence on restatements.** One restatement in dev and none in test. That is too few to say anything about restatement detection.
+
+Runs 86 (dev) and 87 (test), $0.

@@ -1,20 +1,13 @@
 import { useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { api, type PageRef } from "../api";
+import { Claims } from "../components/Claims";
 import { Explained } from "../components/Explained";
+import { Facts } from "../components/Facts";
 import { PageView } from "../components/PageView";
 import { useAsync } from "../components/useAsync";
 import { STATUS_LABEL, TYPE_LABEL, conceptLabel, money, pct } from "../format";
 import { safeLink } from "../sanitize";
-
-const CLAIM_LABEL: Record<string, string> = {
-  verified: "✓ verified",
-  corrected: "✓ corrected to the filed value",
-  unverified: "⚠ could not be checked",
-  unsupported: "⚠ not supported by the cited text",
-  reasoning: "reasoning, not from the filings", // ADR 0027
-  removed: "removed",
-};
 
 export function EvidenceView() {
   const { changeId } = useParams();
@@ -65,18 +58,10 @@ export function EvidenceView() {
         ) : (
           <p className="muted">{STATUS_LABEL[c.status] ?? c.status}.</p>
         )}
-        {data.claims.length > 0 && (
-          <ul className="claims">
-            {data.claims.map((cl, i) => (
-              <li key={i} className={`claim claim-${cl.status}`}>
-                <span className="claim-status">{CLAIM_LABEL[cl.status] ?? cl.status}</span>
-                <span className="claim-text">
-                  <Explained text={cl.corrected_text ?? cl.text} onCite={showCite} />
-                </span>
-              </li>
-            ))}
-          </ul>
-        )}
+        <Claims claims={data.claims} onCite={showCite} />
+        <p>
+          <Link to={`/chat?change=${c.id}`}>Ask about this change</Link>
+        </p>
       </div>
 
       <div className="pages">
@@ -96,35 +81,7 @@ export function EvidenceView() {
         </div>
       )}
 
-      {(data.facts.length > 0 || data.calculations.length > 0) && (
-        <div className="facts">
-          <h2>Facts and calculations (computed by code)</h2>
-          <table className="grid">
-            <tbody>
-              {data.facts.map((f) => (
-                <tr key={f.id}>
-                  <td className="mono">{f.id}</td>
-                  <td>
-                    {conceptLabel(f.concept)} {f.period}
-                  </td>
-                  <td className="num">{money(f.value, f.unit)}</td>
-                  <td className="muted mono">
-                    {f.tag} · {f.accession_no}
-                  </td>
-                </tr>
-              ))}
-              {data.calculations.map((k) => (
-                <tr key={k.id}>
-                  <td className="mono">{k.id}</td>
-                  <td colSpan={3} className="mono">
-                    {k.formula}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
+      <Facts facts={data.facts} calculations={data.calculations} />
       {src && (
         <p className="muted">
           Source filing:{" "}

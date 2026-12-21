@@ -18,6 +18,8 @@
 body { margin: 0; }
 main { max-width: 1200px; margin: 0 auto; padding: 24px; }
 .top { display: flex; gap: 16px; align-items: baseline; padding: 14px 24px; background: var(--card); border-bottom: 1px solid var(--line); }
+.spacer { flex: 1; }
+.role select { margin-left: 4px; font: inherit; }
 .brand { font-weight: 700; font-size: 1.2rem; color: var(--ink); text-decoration: none; }
 a { color: var(--accent); }
 h1 { margin: 4px 0 8px; font-size: 1.6rem; }
@@ -69,3 +71,32 @@ h2 { font-size: 1.05rem; margin: 24px 0 8px; }
 .link { background: none; border: none; color: var(--accent); cursor: pointer; font: inherit; font-size: 0.85rem; }
 .facts { margin-top: 8px; }
 @media (max-width: 900px) { .pages { grid-template-columns: 1fr; } .concept { min-width: 0; } }
+
+.tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 12px; }
+.tile { background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 12px; }
+.tile-value { font-size: 1.4rem; font-weight: 600; margin-top: 4px; font-variant-numeric: tabular-nums; }
+
+.label-bar { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin: 8px 0; }
+.label-bar .spacer { flex: 1; }
+.label-grid { display: grid; grid-template-columns: minmax(320px, 1fr) 2fr; gap: 16px; align-items: start; }
+.label-grid > div:only-child { grid-column: 1 / -1; }
+.label-value { border: 1px solid var(--line); border-radius: 8px; padding: 10px; margin-bottom: 10px; cursor: pointer; }
+.label-value.active { border-color: #2563eb; box-shadow: 0 0 0 2px rgba(37, 99, 235, 0.25); }
+.label-actions { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; margin: 6px 0; }
+.label-actions form { display: inline; }
+button.on { background: #2563eb; color: #fff; border-color: #2563eb; }
+.label-page { width: 100%; border: 1px solid var(--line); border-radius: 4px; }
+.label-grid.even { grid-template-columns: 1fr 1fr; }
+
+.ask { display: grid; gap: 8px; max-width: 800px; }
+.ask textarea { font: inherit; padding: 10px; border: 1px solid var(--line); border-radius: 8px; resize: vertical; }
+.ask-bar { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
+.ask-bar select, .ask-bar button { font: inherit; padding: 6px 12px; }
+.ask-context { background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 8px 12px; max-width: 776px; }
+.answer { white-space: pre-wrap; }
+.row-active { background: #eff4ff; }
+
+.ask-bar .mode { border: 0; margin: 0; padding: 0; display: inline-flex; gap: 0.8rem; }
+.mode-note { font-size: 0.85rem; margin-top: 0.3rem; }
+.mode-tag { font-weight: normal; font-size: 0.9rem; }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }

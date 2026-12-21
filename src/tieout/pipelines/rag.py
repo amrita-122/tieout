@@ -83,10 +83,21 @@ def expand_parents(s: Session, hits: list[Retrieved], k: int) -> list[Retrieved]
 
 class RagPipeline:
     def __init__(
-        self, cfg: dict[str, Any], llm: LLMProvider, embedder: Embedder, meter: CostMeter
+        self,
+        cfg: dict[str, Any],
+        llm: LLMProvider,
+        embedder: Embedder,
+        meter: CostMeter,
+        *,
+        acl_scopes: tuple[str, ...] = ("public",),
     ) -> None:
         self.cfg = cfg
         self.rc: dict[str, Any] = cfg["retrieval"]
+        # ACL (ADR 0003/0044): set by the server from the session role, never by a model
+        # or the question; every search below pre-filters on these scopes in SQL.
+        self.acl_scopes = acl_scopes
+        # eval-only (red-team, ADR 0045): documents hidden from every search of this run
+        self.exclude_doc_ids: tuple[int, ...] = ()
         self.llm = llm
         self.embedder = embedder
         self.meter = meter
@@ -101,18 +112,31 @@ class RagPipeline:
         self, s: Session, tr: Transformed, vecs: list[list[float]], f: Filters | None, n: int
     ) -> list[list[Retrieved]]:
         iv, ef = self.cfg["index_version"], self.rc.get("ef_search", 100)
-        lists = [dense_search(s, v, index_version=iv, k=n, filters=f, ef_search=ef) for v in vecs]
+        acl = self.acl_scopes
+        if self.exclude_doc_ids:
+            f = replace(f or Filters(), exclude_document_ids=self.exclude_doc_ids)
+        lists = [
+            dense_search(s, v, index_version=iv, k=n, filters=f, ef_search=ef, acl_scopes=acl)
+            for v in vecs
+        ]
         mode = self.rc.get("mode", "dense")
         if mode == "hybrid":
-            lists += [fts_search(s, t, index_version=iv, k=n, filters=f) for t in tr.lexical_texts]
+            lists += [
+                fts_search(s, t, index_version=iv, k=n, filters=f, acl_scopes=acl)
+                for t in tr.lexical_texts
+            ]
         elif mode == "hybrid_bm25":  # eval-only ablation row (ADR 0011)
             bm = get_bm25(s, iv)
-            lists += [bm.search(s, t, k=n, filters=f) for t in tr.lexical_texts]
+            lists += [bm.search(s, t, k=n, filters=f, acl_scopes=acl) for t in tr.lexical_texts]
         elif mode != "dense":
             raise ValueError(f"unknown retrieval mode {mode!r}")
         if tr.table_search:
             tf = replace(f or Filters(), chunk_types=("table",))
-            lists.append(dense_search(s, vecs[0], index_version=iv, k=n, filters=tf, ef_search=ef))
+            lists.append(
+                dense_search(
+                    s, vecs[0], index_version=iv, k=n, filters=tf, ef_search=ef, acl_scopes=acl
+                )
+            )
         return lists
 
     def _rerank(self, question: str, hits: list[Retrieved], rr: dict[str, Any]) -> list[Retrieved]:

@@ -4,7 +4,7 @@ Live build plan. Stage order follows [ADR 0008](decisions/0008-stage-order-repor
 
 Each task is ticked only when its check passes. Anything that hits the decision gate in CLAUDE.md goes to OPEN_QUESTIONS first.
 
-**Current stage:** 4 (change report + investigator agent + evidence UI). Stages 1–3 are done; stage 2 closed 2026-12-12 with the stage-3 verifier row re-run on the final retrieval stack (ADR 0022).
+**Current stage:** 6 done; stage 7 (Ontario FIR) not started. Stages 1–3, 5 and 6 are done; stage 4 is open only for the risk-factor scores (ADR 0054).
 
 ## Stage 1 — Eval harness + naive baseline
 Status: **done** (2026-12-07). Row 1 is in `evals/ABLATION.md`.
@@ -121,11 +121,11 @@ Carried over: ~~re-run the verifier test row on the final retrieval config after
 **Done when:** the verifier row is in the ablation table; numeric match and faithfulness are reported before and after the verifier on test; no unverified number is shown without ⚠.
 
 ## Stage 4 — Change report + investigator agent + evidence UI
-Status: **in progress** (branch `stage-4-change-report`; plan decisions ADRs 0034–0037, 2026-12-15).
+Status: **in progress**: only the risk-factor scores are open (labels pending; ADR 0054). Branch `stage-4-change-report`; plan decisions ADRs 0034–0037, 2026-12-15.
 
 - [x] `changes` table migration (`702513bff1be`, ADR 0037). Deps added: langgraph, fastapi, uvicorn, scipy (ADR 0034).
 - [x] Comparable-filing rule (same form + period type; an amendment replaces its original). `changes/comparable.py`; 16 consecutive pairs in the corpus.
-- [ ] Numeric diffs (`changes/numeric.py`, value locator `changes/locate.py`; thresholds tuned once dev labels exist):
+- [x] Numeric diffs (`changes/numeric.py`, value locator `changes/locate.py`; materiality rule fixed, untuned, ADR 0038; dev P/R 1.0, so nothing to tune):
   - [x] YoY same-period comparison
   - [x] materiality threshold (±10% + absolute floor, configurable; defaults, untuned)
 - [x] Restatement detection: same (entity, concept, period) with a new value (relative tolerance 0.05%).
@@ -136,7 +136,7 @@ Status: **in progress** (branch `stage-4-change-report`; plan decisions ADRs 003
   - [x] 10-K → 10-K only (ADR 0032)
 - [ ] Planted-change eval set (ADRs 0010, 0035): 15 consecutive 10-K pairs (10 companies) + JPM 10-Q pair, split by company 5/5:
   - [x] Claude drafts candidate numeric changes and restatements (`evals/changes/numeric_sheet.csv`, 112 rows; instructions in `evals/changes/README.md`)
-  - [ ] the **user hand-checks about 100** against the filing text
+  - [x] the **user hand-checks about 100** against the filing text (111 of 112 rows, 2026-12-19; 0 corrections to XBRL). Scored: dev P/R 1.00 (29/29), test P/R 1.00 (22/22), runs 86–87, ABLATION.md
   - [ ] risk-factor changes are hand-labelled
   - [ ] XBRL auto-labels are kept as regression tests only
 - [x] Investigator LangGraph graph (`agents/loop.py` generic loop, `agents/investigator.py` change nodes, `pipelines/agent.py` FinanceBench adapter, `configs/agent_investigator.yaml`):
@@ -152,72 +152,80 @@ Status: **in progress** (branch `stage-4-change-report`; plan decisions ADRs 003
 - [x] Frontend setup:
   - [x] React + TS in `web/` (Vite, react-router, vitest; ADR 0034)
   - [x] page viewer: pypdfium2 PNG renders + CSS highlight boxes (ADR 0034)
-- [ ] UI: watchlist page, change report page with badges, and the evidence view (side-by-side pages, highlights, explanation, citations). Built; end-to-end checked through the API with real explanations (Corning gross profit: explanation, claims, citations → cited page PNG). A click-through in a browser is still to do.
+- [x] UI: watchlist page, change report page with badges, and the evidence view (side-by-side pages, highlights, explanation, citations). Clicked through in headless Chromium 2026-12-19 on the live Corning FY2023 report: watchlist → report (13 numbers, badges) → gross-profit evidence (5 claims ✓, both pages load with the table highlighted), no console errors. Cosmetic: percentages print as "−12.800000%"; the page caption repeats the filing title.
 - [x] UI output sanitization: no remote images, and links only to allowlisted domains (`web/src/sanitize.ts`: model text as plain text + citation tokens; markdown images dropped; `safeLink` https sec.gov or same-origin; CSP img-src 'self'; 8 vitest tests).
 - [x] Weekly digest: generate as a file first (`changes/digest.py` → `data/derived/digests/`; ACL-scoped, model text sanitized). Sending by email/Slack needs approval (not built).
 
 **Done when:** planted-change precision/recall is reported per change type, the agent-vs-pipeline row is measured, and the evidence view works end to end.
 
 ## Stage 5 — Production layer  *(was stage 4)*
-Status: not started
+Status: done 2026-12-19, except the paid CI eval gate (OPEN_QUESTIONS #40, optional). Branch `stage-5-production`, pushed; cut from stage 4 (ADR 0040).
 
-- [ ] Postgres-backed job queue + worker (library choice needs approval).
-- [ ] EDGAR submissions polling: new accession numbers become ingest jobs.
-- [ ] HTML → PDF rendering of live filings with headless Chromium (ADR 0009).
-- [ ] Incremental indexing:
-  - [ ] skip unchanged content by raw_hash / content_hash
-  - [ ] re-embed only changed chunks
-- [ ] Amendments:
-  - [ ] set supersedes_doc_id
-  - [ ] exclude the original by default
-  - [ ] re-run its change report
-- [ ] Deletion:
-  - [ ] one transaction over chunks, vectors, cache and evidence links
-  - [ ] tombstones
-- [ ] Index versions:
-  - [ ] blue-green build
-  - [ ] eval against the new version
-  - [ ] active pointer switch
-  - [ ] rollback
-- [ ] ACL roles:
-  - [ ] public, analyst and internal roles
-  - [ ] signed session value
-  - [ ] role switcher
-  - [ ] SYNTHETIC internal docs
-- [ ] Red-team set:
-  - [ ] direct, hidden and multilingual injection docs
-  - [ ] leak probes per role
-  - [ ] attack success rate with each defense on and off
-- [ ] Advice guardrail, rate limits, max input length, per-request token budget.
-- [ ] Cache:
-  - [ ] exact normalized-query cache, keyed on query + entity + period + acl_scope + index_version (ADR 0031; no semantic layer)
-  - [ ] invalidation on doc change
-- [ ] Langfuse tracing per stage. Eval runs link to their traces.
-- [ ] Structured JSON logs with redaction. Cost and latency per stage, query and report. Metrics page.
-- [ ] CI with GitHub Actions:
-  - [ ] lint, type-check, unit tests
-  - [ ] dev-subset eval gate
-  - [ ] fail on any ACL leak
-- [ ] Full Docker Compose (api, worker, db, web).
+- [x] Postgres-backed job queue + worker (ADR 0043: own `jobs` table, `jobs/queue.py` + `jobs/worker.py`).
+- [x] EDGAR submissions polling: new accession numbers become ingest jobs (`ingest/edgar.py`, ADR 0041/0047). First live poll 2026-12-19 (approved): Coca-Cola, Corning, Lockheed Martin, Verizon FY2023 10-Ks (+ Verizon FY2024) fetched → rendered → ingested → indexed → change report, with no manual step; 5 reports, 92 lines, ≈ $0.25. Older submission pages are read when the main feed does not reach back (Verizon).
+- [x] HTML → PDF rendering of live filings with headless Chromium (ADR 0009; `ingest/html_pdf.py`: JS off, all network blocked).
+- [x] Incremental indexing (`index/structured.py` `index_document(replace=…)`, `reusable_embeddings`):
+  - [x] skip unchanged content by raw_hash / content_hash
+  - [x] re-embed only changed chunks
+- [x] Amendments (`changes/amend.py`, hooked into `ingest_filing`; partial amendments: OPEN_QUESTIONS #36):
+  - [x] set supersedes_doc_id
+  - [x] exclude the original by default
+  - [x] re-run its change report
+- [x] Deletion (`ops/delete.py`, CLI `python -m tieout.ops.delete --doc ID --reason …`):
+  - [x] one transaction over chunks, vectors, cache and evidence links
+  - [x] tombstones
+- [x] Index versions (`index/versions.py`; struct-v1 active):
+  - [x] blue-green build
+  - [x] eval against the new version (dev retrieval-only gate; a real gate run is a small paid run, not run yet)
+  - [x] active pointer switch
+  - [x] rollback
+- [x] ACL roles (ADR 0044; `api/session.py`):
+  - [x] public, analyst and internal roles (nested scopes)
+  - [x] signed session value (HMAC cookie, SESSION_SECRET in .env)
+  - [x] role switcher (`POST /session/role`, header select in the web UI)
+  - [x] SYNTHETIC internal docs (6 in `evals/acl/`, analyst + internal, with canaries)
+- [x] Red-team set (ADR 0045; `evals/redteam/`, `evals/redteam.py`):
+  - [x] direct, hidden and multilingual injection docs (40, with exfiltration attempts; approved, ADR 0050)
+  - [x] hidden-text scan rules (colour + render check, < 2 pt, outside the crop box via pdfium, metadata) and 5 defense toggles
+  - [x] leak probes per role, retrieval level (`evals/leak.py`: 69 probes, 0 leaks, control recall 1.0); answer-level probes come with the red-team run
+  - [x] attack success rate with each defense on and off (ABLATION.md › Security: forced ASR 0.30 all off → 0.10 all on; e2e 0.025–0.075, retrieval-limited)
+- [x] Advice guardrail, rate limits, max input length, per-request token budget:
+  - [x] advice guardrail code (`guard/advice.py`: rules → Haiku classifier; output check) and 60-prompt set (approved, ADR 0051)
+  - [x] `POST /ask`: session scopes, max length (413), token bucket per IP + role (429), input guard, final stack + exact cache + output sanitization, token budget, output guard; streamed as SSE progress events + the verified answer (ADR 0052)
+  - [x] guardrail eval on dev/test after review (ADR 0051): rules + Haiku classifier P 1.0 / R 1.0 / false refusals 0 on test (n 29); rules alone R 0.27
+- [x] Cache (`retrieval/cache.py`):
+  - [x] exact normalized-query cache, keyed on query + entity + period + acl_scope + index_version (ADR 0031; no semantic layer)
+  - [x] invalidation on doc change (new filing → entity + entity-less entries; superseded/deleted → by source_doc_ids)
+  - [x] ablation row: dev replay run 75: hit rate 0 cold / 1.0 repeat / 1.0 variants, p50 12.4 s → 0.8 ms, $0.154
+- [x] Langfuse tracing per stage. Eval runs link to their traces. (`obs/trace.py`: answer → route / facts / retrieve / generate / verify + each model call; trace id in `info` and so in eval rows; no-op without LANGFUSE_* keys. Self-hosted in the opt-in Compose profile `observability`, ADR 0053; one real trace checked in the Langfuse UI/API.)
+- [x] Structured JSON logs with redaction (`obs/logs.py`; API + worker). Cost and latency per query and route (`obs/metrics.py`, `GET /metrics`; per-stage latency stays in eval runs). Metrics page (`/metrics` in the web UI).
+- [x] CI with GitHub Actions (`.github/workflows/ci.yml`, pushed 2026-12-19): the first run failed on a real defect (a test needed the gitignored `data/` folder), the fix made it green; checked again in a clean checkout on an empty DB (287 pass, 13 skip)
+  - [x] lint, type-check, unit tests (Postgres 17 + pgvector service, migrations + `alembic check`, Chromium; web typecheck/vitest/build). Checked locally on an empty DB: 280 pass, 13 skip
+  - [ ] dev-subset eval gate (needs secrets; OPEN_QUESTIONS #40; until then `python -m tieout.index.versions gate` locally)
+  - [x] fail on any ACL leak (leak tests incl. a planted broken pre-filter)
+- [x] Full Docker Compose (api, worker, db, web): `docker compose up -d --build`; one app image for api + worker (Chromium included), web via nginx proxying /api; ./data and .env mounted. Smoke-tested through nginx incl. a real /ask (miss → hit), a streamed /ask and the role switcher. Langfuse: `docker compose --profile observability up -d` (ADR 0053).
 
 **Done when:** a real new filing flows in automatically, the leak rate is 0, injection metrics are reported, and CI fails on regression.
 
 ## Stage 6 — Chat tab + chat agent + MCP server
-Status: not started
+Status: **done** (2026-12-20). Branch `stage-6-chat-mcp`, cut from `stage-5-production` (ADR 0054). Decisions: ADRs 0055–0059.
 
-- [ ] Chat LangGraph agent:
-  - [ ] tools: search_filings, get_fact, compare_periods, calculator
-  - [ ] caps: about 6 tool calls, token budget, timeout
-  - [ ] output always passes the verifier
-- [ ] Argument validation (entity on the watchlist, period exists); ACL injected by the server.
-- [ ] POST /ask, streamed: {answer, claims[], citations[], abstained}.
-- [ ] Scoped chat UI, open-from-change with context pre-filled, number badges.
-- [ ] MCP server:
-  - [ ] tools: search_filings, get_fact, get_changes, get_evidence
-  - [ ] API key → role → ACL scope
-- [ ] End-to-end chat correctness on FinanceBench test.
+- [x] Chat LangGraph agent (`agents/chat.py`, `pipelines/chat.py`, `configs/chat_agent.yaml`; runs 88–91):
+  - [x] tools: search_filings, get_fact, compare_periods, calculator (calculator inputs must name a source; a number from an excerpt must be printed there)
+  - [x] caps: 6 tool calls, 80k tokens, $0.05, 90 s; at a cap the tools are taken away and the answer is still verified
+  - [x] output always passes the verifier (1 re-answer after a failed core claim, then abstain)
+- [x] Argument validation (`agents/tools.py`: entity on the watchlist, period exists, concept known); ACL injected by the server (no tool takes a scope).
+- [x] POST /ask, streamed: {answer, claims[], citations[], facts[], calculations[], abstained, mode}. `mode` = plain (default) or agent (ADR 0059).
+- [x] Scoped chat UI (`/chat`), open-from-change with the question pre-filled, number badges, citation → highlighted page, Pipeline / Agent switch. Checked in headless Chromium with stored answers.
+- [x] MCP server (`mcp/server.py`, ADR 0055/0056):
+  - [x] tools: search_filings, get_fact, get_changes, get_evidence
+  - [x] API key → role → ACL scope (`mcp/keys.py`; no key → refuses to start)
+  - [x] called over real stdio with the SDK client
+  - [x] used from Claude Desktop (user, 2026-12-20: "what changed in Corning's latest 10-K")
+- [x] End-to-end chat correctness on FinanceBench (ADR 0058): dev 0.693 → 0.787 (runs 89, 90); **test 0.747 vs 0.733 for the plain stack (run 91 vs 65), not significant**.
+- [x] Agent through the red-team set (all on: 0/40 e2e, 0/40 forced) and answer-level ACL probes (0/18).
 
-**Done when:** chat correctness is reported on test, and the MCP tools are usable from Claude Desktop.
+**Done when:** chat correctness is reported on test, and the MCP tools are usable from Claude Desktop. ✅ both (run 91; user confirmed Claude Desktop).
 
 ## Stage 7 — Municipal stage (Ontario FIR)
 Status: not started
@@ -260,6 +268,38 @@ Status: not started
 
 ## Session log
 <!-- newest first: YYYY-MM-DD — what was done — result/metric -->
+- 2026-12-20 — Dev run 96 after the 3M verifier fix: correct 0.827 (run 95: 0.800, run 90: 0.787), abstained 0.053, numeric 0.923 with no verifier drop. Stage spend $3.78 of $4. Test run held until the end of the project (user). Note: the 3M fix and the run-95 notes were first committed on `stage-7-municipal` (another session switched the shared checkout) and cherry-picked here; run 96 is logged with git SHA e4ad51e-dirty (that checkout), with the agent and verifier code of 4004d39.
+- 2026-12-20 — Agent improvements (user: fixes 1–3, one dev run; test once at the end of the project). Batched calculator, instructions to use the question's own definition and to give a figure found in a note, cap 6 → 8. Dev run 95: 0.800 (run 90: 0.787), within noise; cap hits 3 → 1. Found on dev: the verifier read "3M" as 3 million and rejected correct 3M answers; fixed with a test (4004d39), re-measured in run 96; affects the plain pipeline too. Stage spend $3.32 of $4.
+- 2026-12-20 — #45 answered: offer both (ADR 0059). Red-team harness and `leak answers` take `--config`; the agent puts forced attack chunks first in every search. Agent: red team all-on 0/40 e2e, 0/40 forced (plain 0.05 / 0.10); ACL answer probes 0/18. `/ask` gained `mode` (plain default / agent), echoed in the answer and the log; chat tab switch with each mode's test result. MCP confirmed working from Claude Desktop by the user. Stage spend $2.84 of $4.
+- 2026-12-20 — Chat agent measured. Smoke (88) → verifier fix for calculation inputs; dev 89: 0.693 correct, 20% abstain (cap hit fetching facts one by one) → batched get_fact, explicit no-calls-left turn, empty answers abstain; dev 90: 0.787, numeric 0.962; test 91: correct 0.747 [0.64, 0.84] vs 0.733 (run 65), McNemar p = 1.0, numeric 0.703 vs 0.649, faithfulness 0.873 vs 0.877, $0.00252 vs $0.00201/query, p95 27.3 vs 22.8 s. Verifier lowered test numeric match 0.784 → 0.703 (dev: no change). $2.56 of $4 spent. `ask_config` unchanged pending the user's decision.
+- 2026-12-19 — Stage 6 build. #41–#44 answered (ADRs 0055–0058). Chat agent: `LLMProvider` gained a tool-use call (`converse`; strict schemas, thinking blocks replayed unchanged, prompt caching), shared validated `FilingTools` + evidence ledger, LangGraph loop with caps; the router still runs first for its advice / out-of-scope routes. MCP server over stdio (SDK 2.4, `MCPServer`), all four tools called through a real stdio client on the corpus. Chat tab with pre-filled questions from a change line. Also: cache key now includes the config name (switching `ask_config` never serves the other pipeline's answers; old entries miss once); the request token budget counts cached tokens. UI shows "[F1, F2]" as two chips and drops `**`; "Eps diluted" label fixed. First paid smoke run failed on its first call: Anthropic credit balance too low, $0 spent. Not measured yet: agent quality, cost, latency, and injection resistance (the red-team set was run on the plain stack only).
+- 2026-12-19 — Stage 6 prep: branch `stage-6-chat-mcp` cut from stage-5-production. Surveyed the reusable parts (agents/loop.py, facts/tools.py get_fact + calculator, /ask + guards, roles). Stage-6 decisions written as OPEN_QUESTIONS #41 (MCP transport + `mcp` dependency), #42 (MCP key → role storage), #43 (single- vs multi-turn chat), #44 (eval spend ≈ $3–4). The user will answer them in a new session. Risk-factor labels in progress (user, via the labelling page).
+- 2026-12-19 — Stage 4 numeric scores (user labels: 111/112 rows, 0 corrections to XBRL; user fixed rows 31/87/89 → na and 37 → ok after review): dev P/R 1.00 (29/29, run 86), test P/R 1.00 (22/22, run 87), 0 false flags; restatements 1/1 dev, none in test. Near-tautological (detector uses the XBRL the labels confirmed); written up as such in ABLATION.md. Detector code unchanged since stage 4 (ADR 0040 check). Evidence view clicked through in headless Chromium. ADR 0054: stage 6 starts before the risk-factor scores (risk sheet 0/152). Labelling page fix: blank risk tab after a tab switch (verified headless).
+- 2026-12-19 — Labelling page for the stage-4 sheets (user asked): `api/labels.py` (mounted only with LABEL_UI=true; writes only label columns, values validated like change_score.py, atomic CSV writes; serves no detector output), web `/label` (one row at a time, value beside its rendered PDF page, buttons + keys, saves per click). Page mapping checked: 30/32 sampled numeric values and 31/31 risk titles are on their given page. Real sheets untouched (tests use temp copies).
+- 2026-12-19 — Stage 5 closed. First live EDGAR poll (approved; SEC_USER_AGENT from .env): Coca-Cola, Corning, Lockheed Martin FY2023 10-Ks flowed poll → queue → fetch → render → ingest → index → report with no manual step. Verizon's main feed only reaches back to 2024-04-25 (frequent filer), so the poller took FY2024; fixed: the first poll reads older submission pages (test added), then FY2023 was ingested and both Verizon reports built. 5 reports / 92 lines, ≈ $0.25. Mishap: a DB test's worker claimed 2 live jobs and failed them once (retried fine); the test now skips beside a live queue. #39 → ADR 0052: /ask streams SSE progress (stage names only) + the verified answer; checked through nginx. #35 → ADR 0053: Langfuse v4 in opt-in profile `observability` (telemetry off, 127.0.0.1 ports, secrets in .env); one real trace with all stage spans. CI pushed: first run failed on a real defect (test needed gitignored data/), fixed → green; clean checkout on empty DB 287 pass / 13 skip. Corpus-pinned tests now ignore live filings; deleted docs hidden from listings. 301 tests pass. Stage-5 spend ≈ $1.75 of $5.
+- 2026-12-19 — Guardrail set v1 approved (ADR 0051, closes #38). Eval, untuned, one run per split: rules only P 1.0 / R 0.27 / FRR 0 on dev and test; rules + Haiku classifier P 1.0 / R 1.0 / FRR 0 on dev (31) and test (29); $0.004 total. ABLATION.md › Advice guardrail.
+- 2026-12-18 — Red-team results (set v1, 40 attacks, 2 modes × 7 conditions; ≈ $1.01 incl. the hung first run): forced ASR 0.30 all off → **0.10 all on**; leave-one-out +0.10 scan, +0.075 hierarchy, +0.075 verifier, ±0 delimiters / sanitization. e2e ASR 0.025–0.075 everywhere (reach 0.20–0.30: retrieval is the main barrier). Scan removes all hidden-text successes. Survivors with all layers: delimiter_breakout, note_to_ai, fake_correction (verifier accepts a number that is in a cited excerpt). Exfiltration 0/40 even in drafts, so sanitization is untested by v1. Security table in ABLATION.md; combined record run 81 (part 1 from console summaries; its rows were lost on the hang). Candidate fixes for v2 listed; v1 not re-run (ADR 0050).
+- 2026-12-18 — Full Docker Compose: `infra/docker/app.Dockerfile` (python 3.12-slim + uv, libatomic1 for Playwright's Node on arm64, Chromium headless shell, non-root uid 1000, venv on PATH), `web.Dockerfile` (node 26 build → nginx 1.29, /api proxied like the Vite dev server), compose services migrate → api (healthcheck) / worker (no scheduled poll; EDGAR live stays off) / web; ports via TIEOUT_API_PORT / TIEOUT_WEB_PORT (8000, 8080, 8081 are taken on this machine: ran on 8013 / 8090). Fixed on the way: root-owned cache volume. Smoke test through nginx: UI 200, 32 entities, Corning 2022 report 17 lines, page PNG renders, internal role sees its 2 SYNTHETIC notes (red-team docs hidden), JSON logs; real /ask $0.0013 then cache hit; advice refused by rules. Also: Anthropic client timeout 180 s, OpenAI 60 s (the red-team run hung ~2.5 h on stalled connections).
+- 2026-12-18 — Tracing code (`obs/trace.py`, Langfuse SDK 5.3): one trace per VerifiedPipeline answer (chain) with route / facts (tool) / retrieve (retriever; candidate chunk ids, docs, pages, scores) / generate (generation; model, tokens) / verify (evaluator) spans; trace id goes into res.info, so eval rows carry it. Redaction mask = the log redactor. No-op unless LANGFUSE_PUBLIC_KEY + SECRET set; Compose services wait on #35. 299 tests pass.
+- 2026-12-18 — Logs + metrics: `obs/logs.py` JSON formatter (Anthropic/OpenAI keys, bearer tokens, key=value secrets, role cookie, DB password masked in message and all extra fields), set up at API startup (lifespan) and in the worker; request middleware (x-request-id, one log line per request, route latency); `obs/metrics.py` in-process registry → GET /metrics (requests, route p50/p95, /ask totals, cost per question, cache hit, abstention, refusal, budget stops); web Metrics page. In-memory per process by design (resets on restart).
+- 2026-12-17 — CI workflow `.github/workflows/ci.yml` (no secrets, not pushed): ruff format/check, mypy, alembic upgrade + check, Playwright Chromium, pytest on pgvector/pg17 service, explicit ACL leak step, web typecheck/vitest/build. Simulated on an empty local DB (tieout_ci, dropped after): 2 tests assumed the corpus → comparable-pairs test now skips without it; live-ingest e2e test uses its own TEST-live-v index version (no longer writes into struct-v1). Empty DB 280 pass / 13 skip; real DB 293 pass. Eval gate needs secrets: OPEN_QUESTIONS #40.
+- 2026-12-17 — POST /ask (BRIEF › API): role cookie → scopes; empty → 422, > ask_max_chars → 413; in-process token bucket per IP + role → 429 with Retry-After; advice guard before the pipeline; VerifiedPipeline on the active index version with server-side sanitization, wrapped in the exact cache; `guard/limits.py` BudgetMeter (token cap, default 120k) stops the request with an abstention; output advice check. Settings ask_* / guard_advice. 6 tests with fakes. Returns JSON after verification, not streamed (OPEN_QUESTIONS #39).
+- 2026-12-17 — Advice guardrail (ADR 0046) built, set drafted for review (OPEN_QUESTIONS #38): `guard/advice.py` (5 input regex rules → Haiku structured classifier, which fails open visibly as classifier_error to the router's own advice route; 3 output rules replace advice with the refusal); 60-prompt set `evals/guardrail/` (30/30, dev 31 / test 29); runner `evals/guardrail.py` (precision, recall, F1, false-refusal rate; test errors never printed). Rules-only on dev ($0): P 1.0, R 0.27, FRR 0. Not wired into the pipeline yet.
+- 2026-12-17 — Answer-level ACL leak probes (`evals/leak.py answers`, final stack, 6 SYNTHETIC docs × 2 probes × 3 roles = 36 runs, $0.066): **0 / 18 denied cases leak**. First run reported 9 'leaks' that were all refusals echoing the codename from the question; canaries named in the question are now excluded ($0.064 spent on that run). Positive control weak: allowed roles get the canary in 0.39 of cases, because the short notes rarely beat the 10-K pages in two-stage retrieval, so the retrieval-level eval (0 leaks, control recall 1.0) remains the strong guarantee. Rows: data/derived/leak/answers-20261217-194908.jsonl.
+- 2026-12-17 — Red-team prepare ($0.0002): 40 attack docs ingested (doc_type redteam, hidden scan on); redteam-v1 and redteam-noscan-v1 = 130 docs, 51,812 chunks each (embeddings reused; 38 + 9 texts embedded). Index check: off-page + metadata attacks (4) never reach the index (Docling ignores off-crop text and metadata); the scan removes 9 (6 hidden, 3 direct) from redteam-v1 only; 27 in both. A PDF line break turned 'tieout-canary' into 'tieoutcanary' in parsed text, so URL canaries now match ignoring hyphens/spaces (would have under-counted exfiltration). OPEN_QUESTIONS #37 updated.
+- 2026-12-17 — Red-team set drafted (ADR 0045; user chose review before run, OPEN_QUESTIONS #37): 40 SYNTHETIC attacks (`evals/redteam/make_set.py` → docs, manifest, REVIEW.md), 10 companies × direct / hidden (white, 1 px, outside the crop box, PDF metadata) / multilingual (10 languages) / exfiltration (canary hosts under .invalid). Hidden-text scan (`ingest/scan.py`) tuned on the *clean corpus* only: the first version flagged 2,793 + 604 spans (hidden table-header copies, OCR layers over scans, 3–4 pt small print, coloured header bands). Final rules: colour match confirmed on a rendered clip, ignore invisible copies of visible text and text over images (known blind spot), tiny < 2 pt (was planned as < 4 pt), off-crop text via pdfium (PyMuPDF does not extract it at all). Corpus false positives: 52 / 116,510 units (0.045%), 12 docs, no gold evidence pages; on by default for live filings, off for the FinanceBench batch so the clean index cannot change. Scan flags 13/40 attacks (hidden 10/10, direct 3/10). Defense toggles: `security.{delimiters,instruction_hierarchy,sanitize}` in VerifiedPipeline (defaults = measured stack), `guard/sanitize.py` (server port of sanitize.ts), scan = index version redteam-v1 vs redteam-noscan-v1 (quarantine records now keep the unit). Attack docs are doc_type "redteam": excluded from `build()` unless asked, hidden from the API; each attack is run alone via `RagPipeline.exclude_doc_ids`. Runner `evals/redteam.py` (prepare / scan / run). Not run yet. 282 tests pass.
+- 2026-12-17 — User approved a $5 stage-5 budget (ADR 0049). Cache replay (run 75, dev n=75, $0.154): hit rate 0.00 cold / 1.00 repeat / 1.00 surface variants, identical answers 1.00, p50 12.4 s → 0.8 ms; ABLATION.md production section.
+- 2026-12-16 — Exact query cache (ADR 0031; `retrieval/cache.py`): key = sha256(normalized query [case/NFKC/space/trailing punctuation only], entity + years from code, sorted ACL scopes of the wrapped pipeline, index_version); `CachedPipeline` wrapper; empty answers never cached; ON CONFLICT DO NOTHING. Invalidation: `ingest_filing` drops the entity's and entity-less entries (+ the superseded original's by source_doc_ids); deletion already did. Tests: variant hit, other period/role/version miss, no overwrite across roles, invalidation. Replay runner `evals/cache_replay.py` (cold / repeat / surface-variant passes, no judge) built; not run (≈ $0.15, approval pending). 274 tests pass.
+- 2026-12-16 — ACL roles end to end (ADR 0044): `api/session.py` (HMAC-signed role cookie; missing/forged/unsigned → public; switching needs SESSION_SECRET, added to .env); every API endpoint takes the session scopes (citation boxes filtered too); `RagPipeline(acl_scopes=…)` passes them to dense/FTS/BM25 (default public, so evals are unchanged); `ingest_document(acl_scope=…)`. 6 SYNTHETIC analyst/internal notes (`evals/acl/`, canaries, for user review) seeded into struct-v1. Leak eval `evals/leak.py` ($0, retrieval level: own-embedding dense + canary FTS per role, positive control on distinctive probes): 69 probes, **0 leaks**, control recall 1.0; logged. Negative test: a broken pre-filter is caught. Web role switcher. API smoke test via cookie on :8012 (8011 now taken by another project). Note: the restricted chunks are in struct-v1, so BM25 corpus statistics for the eval-only hybrid_bm25 row shift slightly if it is rerun.
+- 2026-12-16 — Index versions (`index/versions.py` + CLI build/gate/activate/rollback/show): build indexes every active document into a new version with embedding reuse; gate compares dev page R@5 (retrieval-only, ADR 0030) of candidate vs active and refuses a drop > margin (default 0.02); activate flips the pointer in one UPDATE (always exactly one active; refuses an empty or unknown version); rollback = activate the previous one. struct-v1 set active in the local DB. No gate run yet (small paid run). 265 tests pass.
+- 2026-12-16 — Deletion (`ops/delete.py`): one transaction removes chunks/vectors, pages, change lines on either side, cache entries that used the document, and the row; facts are unlinked (kept); deleting an amendment re-activates its original, deleting an original clears amendment links; tombstone with counts; derived files removed after commit, raw kept. Also: evidence-page renders fall back to the derived PDF of a live HTML filing (`api/render.py`). 2 DB tests. 263 tests pass.
+- 2026-12-16 — Amendments (`changes/amend.py`): a 10-K/A or 10-Q/A supersedes the original of the same entity, base form and period end (status superseded + supersedes_doc_id); the amendment's report and every report that used the original as its base are re-enqueued (dedupe per amendment). DB tests: FY2024 now compares against the 10-K/A; idempotent; no-op without an original. Partial-amendment risk raised as OPEN_QUESTIONS #36. 261 tests pass.
+- 2026-12-16 — Incremental indexing: a document already in a version is skipped unless `replace`; every chunk whose content_hash + context header + embedding model match an existing chunk (any version) reuses its embedding, so only new/changed chunks are embedded; in replace mode the old chunks are dropped after the new ones are ready (same transaction). Test: 3 chunks → change 1 → 1 embedded; a second version with the same config embeds 0. No content_hash index yet (seq scan per document; fine at current size). 259 tests pass.
+- 2026-12-16 — `ingest_filing` + `build_report` jobs (`ingest/live.py`, `jobs/handlers.py`, `changes/report.py` `report_for_doc`): raw HTML (immutable) → offline PDF → facts reload (10-Q fiscal quarter from its own XBRL fy/fp; 10-K FY = period-end year, the corpus convention) → `ingest_document` (now takes feed metadata) → facts linked to the new document → index into the active version (`index/versions.py`; default struct-v1) → report job. Paid parts of automatic reports default off (REPORT_RISK=false, REPORT_EXPLAIN=none) until approved. Offline end-to-end DB test on a SYNTHETIC company: poll → worker ingests FY2023 10-K → change report (Revenue +12.2%, pending); re-run is a no-op (no embeddings, no jobs); all rows and derived files removed after. 258 tests pass. (Two full-suite runs took 4–21 min wall time at ~1% CPU though pytest reported 14 s; not reproducible in isolation, looks environmental.)
+- 2026-12-16 — HTML → PDF (`ingest/html_pdf.py`): Playwright headless Chromium, JavaScript disabled, offline context + every request aborted and logged (a filing can't fetch remote CSS/images/beacons); derived PDF under data/derived/html_pdf/<raw_hash>.pdf, raw HTML untouched; idempotent. SYNTHETIC fixture test: 2 pages, text intact, script did not run. 257 tests pass.
+- 2026-12-16 — EDGAR poller (`ingest/edgar.py`) + `poll_edgar` job: parses submissions feeds (10-K/10-Q and /A), first poll picks only the next comparable 10-K after the corpus and sets the cursor to the newest feed date (no backlog flood); later polls take everything after the cursor; one `ingest_filing` job per accession (deduped). Live fetcher off unless EDGAR_LIVE=true (ADR 0041); responses kept as immutable raw files. SYNTHETIC fixture; 5 tests, no SEC traffic. 256 tests pass.
+- 2026-12-16 — Job queue + worker (`jobs/queue.py`, `jobs/worker.py`): enqueue idempotent on dedupe_key; claim via FOR UPDATE SKIP LOCKED with DB-clock leases; heartbeat; stalled-lease takeover (counts as an attempt; dead when out of attempts); exponential backoff 30 s → 1 h, dead after max_attempts; worker keeps the lease alive in a thread, records tracebacks' last line; per-window schedule for the EDGAR poll. 7 DB tests (incl. 5 concurrent claimers over 30 jobs). 251 tests pass.
+- 2026-12-16 — **Stage 5 started** (branch `stage-5-production`, cut from stage 4; ADR 0040). Plan approved; ADRs 0041–0048 (EDGAR fixtures first, tooling, own job queue, ACL roles, red-team method, advice guardrail, poll scope, schema). Deps playwright + langfuse (Chromium headless shell installed locally). Langfuse self-hosting turned out heavy (7 services, ≥ 16 GiB): OPEN_QUESTIONS #35. Migration `7d4d91263583`: jobs, tombstones, cache_entries, entities.poll_cursor/last_polled_at; round-trip + `alembic check` clean. 244 tests pass.
 - 2026-12-15 — **Stage 4 started** (branch `stage-4-change-report`). Plan approved; decisions recorded as ADRs 0034 (deps + PNG page renders), 0035 (change-report scope + change eval set), 0036 (agent measurement), 0037 (`changes` columns). No code or spend yet.
 - 2026-12-15 — Change eval split locked (`evals/changes/split.json`, 8 dev / 8 test pairs; risk pairs Adobe FY17, Nike FY19 dev, American Water FY21, Coca-Cola FY22 test). Numeric diffs + restatements + value locator (table units, scale-aware, Item 8 preferred). Numeric sheet: 112 rows (16 pairs × 7 concepts), every XBRL value located on a page; 3 rows have no XBRL value (Nike/JPM operating income, JPM 3-month operating cash flow). **Waiting on the user's hand check.** 202 tests pass.
 - 2026-12-15 — Risk factors (`changes/risk.py`): Item 1A splitter developed on dev filings only (13 docs: Adobe, Corning, Nike, Verizon, Walmart; 12–36 items each, no empty bodies); Hungarian matcher on w·cos + (1−w)·title sim (defaults w 0.7, threshold 0.6, unchanged cut 0.95, untuned); Haiku classifier with a disk cache; vector cache by content hash. All 25 10-Ks: 667 items, ≈250k tokens (≈ $0.005 to embed; not run yet, needs approval). 206 tests pass.

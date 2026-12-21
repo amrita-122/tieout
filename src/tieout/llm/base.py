@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import threading
 from dataclasses import dataclass, field
-from typing import Protocol, TypeVar
+from typing import Any, Protocol, TypeVar
 
 from pydantic import BaseModel
 
@@ -21,6 +21,15 @@ class Usage:
     cost_usd: float = 0.0
     latency_s: float = 0.0
 
+    @property
+    def total_tokens(self) -> int:
+        return (
+            self.input_tokens
+            + self.output_tokens
+            + self.cache_read_tokens
+            + self.cache_write_tokens
+        )
+
 
 @dataclass(frozen=True)
 class LLMResponse:
@@ -31,6 +40,45 @@ class LLMResponse:
     @property
     def refused(self) -> bool:
         return self.stop_reason == "refusal"
+
+
+# --- tool use (chat agent, stage 6) ---------------------------------------------------
+
+
+@dataclass(frozen=True)
+class ToolSpec:
+    name: str
+    description: str
+    schema: dict[str, Any]  # JSON schema; closed (additionalProperties false), all required
+
+
+@dataclass(frozen=True)
+class ToolCall:
+    id: str
+    name: str
+    args: dict[str, Any]
+
+
+@dataclass(frozen=True)
+class ToolOutput:
+    call_id: str
+    content: str
+    is_error: bool = False
+
+
+@dataclass(frozen=True)
+class AgentTurn:
+    """One model turn. `raw` is the provider's own content, replayed unchanged."""
+
+    text: str
+    calls: list[ToolCall]
+    usage: Usage
+    stop_reason: str | None = None
+    raw: Any = None
+
+
+# A conversation is append-only: user text, model turns, and the outputs of a turn's calls.
+Message = str | AgentTurn | list[ToolOutput]
 
 
 class LLMProvider(Protocol):
@@ -55,6 +103,22 @@ class LLMProvider(Protocol):
         effort: str | None = None,
         cache_prefix: str | None = None,
     ) -> tuple[T | None, LLMResponse]: ...
+
+
+class ToolUseProvider(LLMProvider, Protocol):
+    """A provider that also runs tool-use conversations (the chat agent needs one)."""
+
+    def converse(
+        self,
+        *,
+        model: str,
+        system: str,
+        messages: list[Message],
+        tools: list[ToolSpec],
+        allow_tools: bool = True,
+        max_tokens: int = 4096,
+        effort: str | None = None,
+    ) -> AgentTurn: ...
 
 
 @dataclass
