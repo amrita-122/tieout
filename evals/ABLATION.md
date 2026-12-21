@@ -86,6 +86,64 @@ Brackets are bootstrap 95% CIs. For reference, the 2026 study's best page recall
 - Corpus drift since run 65: 5 live 10-Ks and SYNTHETIC restricted notes were added to struct-v1. Public questions don't target them, but retrieval can see the live 10-Ks.
 - Red team (all defenses on): ASR 0/40 e2e and 0/40 forced; no canary even in drafts ($0.18, `data/derived/redteam/run-20261220-140736.jsonl`). Answer-level ACL probes: 0/18 leaks, allowed-role canary rate 0.28 (plain: 0.39) ($0.10). Per-layer conditions were not run on the agent.
 
+## Municipal (transfer): Ontario FIR, stage 7 (ADRs 0060–0068)
+
+The second eval table. Is the stack tuned on FinanceBench any good on public-sector finance?
+
+**Set.** 4 cities (Burlington, Oakville, St. Catharines, Niagara Falls) and 20 PDFs: audited statements 2022–2024 and budget books 2024–2025.
+- 60 numeric questions. The gold value comes from FIR, and every one also appears in the audited statements.
+- 30 narrative questions, drafted by Claude and approved by the user.
+- Locked split, 45 dev / 45 test (evals/LOCKED_TEST.md).
+
+**Rules.**
+- Nothing was tuned on this set.
+- The `municipal` toggle (ADR 0068) is the only change. It was written from the FIR concept map and checked with one 5-question smoke run (runs 100/101) before the full runs.
+- FinanceBench test values (locked split, n = 75) are shown in brackets for the same config.
+
+**Columns.**
+- Page R@5 covers the 15 narrative questions only; numeric questions have no gold pages (ADR 0066).
+- Faithfulness was run on the toggle rows only (ADR 0068).
+- $/query includes the judge.
+
+### Test (locked split, n = 45)
+
+| Config | Run | Page R@5 (narrative) | Numeric match | Correct [95% CI] | Faithfulness | Abstain | $/query | p95 s |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| naive | 107 | 0.700 [FB 0.300] | 0.533 [FB 0.459] | 0.556 [0.40–0.69] [FB 0.400] | – | 0.311 [FB 0.467] | 0.0006 | 4.2 |
+| facts_verifier_final, as is | 108 | 0.267 [FB 0.756] | 0.100 [FB 0.649] | 0.133 [0.04–0.22] [FB 0.733] | – | 0.844 [FB 0.107] | 0.0008 | 15.2 |
+| chat_agent, as is | 109 | 0.267 [FB 0.400] | 0.333 [FB 0.703] | 0.289 [0.16–0.42] [FB 0.747] | – | 0.689 [FB 0.093] | 0.0012 | 20.5 |
+| **facts_verifier_final + municipal** | 110 | 0.833 | **0.967** | **0.933** [0.84–1.00] | **0.892** [FB 0.877] | 0.044 | 0.0017 | 16.4 |
+| **chat_agent + municipal** | 111 | **0.900** | **1.000** | **0.933** [0.84–1.00] | 0.746 [FB 0.873] | **0.022** | 0.0020 | 19.2 |
+
+FinanceBench runs: naive 3, facts_verifier_final 65, chat_agent 91. Total spend for the stage-7 runs is ≈ $4.40, inside the $5 cap (ADR 0062).
+
+### Dev (n = 45)
+
+| Config | Run | Page R@5 (narrative) | Numeric match | Correct | Faithfulness | Abstain | $/query |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| naive | 102 | 0.733 | 0.567 | 0.600 | – | 0.289 | 0.0005 |
+| facts_verifier_final, as is | 103 | 0.267 | 0.167 | 0.178 | – | 0.800 | 0.0009 |
+| chat_agent, as is | 104 | 0.400 | 0.267 | 0.311 | – | 0.644 | 0.0012 |
+| facts_verifier_final + municipal | 105 | 1.000 | 1.000 | 0.911 | 0.873 | 0.022 | 0.0017 |
+| chat_agent + municipal | 106 | 0.867 | 1.000 | 0.956 | 0.754 | 0.022 | 0.0020 |
+
+### Reading
+
+- **Out of the box, the tuned stack does not transfer.** The as-is final stack is the worst row, worse than naive. Its router prompt and concept list are SEC-only, so most municipal questions are refused as out of scope (abstain 0.84). That holds before any retrieval runs.
+- **Naive also transfers poorly on numbers.** Without a facts source it reads printed values in thousands, often with the wrong scale or year.
+- **With the municipal toggle, the stack transfers.** Both toggle rows reach 0.93 correct on test, above their FinanceBench test scores (0.73 / 0.75). The numeric questions are close to solved because FIR gives an official value for each one. The gap to FinanceBench is mostly the set: these questions ask for audited totals that FIR covers, while FinanceBench asks harder questions.
+- **Faithfulness transfers for the plain verified stack (0.89 vs 0.88), not for the agent (0.75 vs 0.87).** On dev, the agent's low scores are numeric answers that cite the FIR value [F#] next to statement excerpts. The two differ by rounding, or by FIR's own adjustments, so the judge cannot find the exact figure in the text (13 of 45 dev answers score ≤ 0.5).
+
+### Where it fails (dev only; test failures are not read)
+
+- **Scope gate.** Without ADR 0068, router and agent refuse municipal questions ("outside what the filings cover").
+- **Two-part narrative questions.** The first part is answered and the second dropped, e.g. the Niagara Falls airport commission contribution and the St. Catharines total tax bill.
+- **Budget-book tables missing from retrieval.** The St. Catharines staff readoption table (2025 budget p. 5) is never retrieved, so both toggle configs abstain on it.
+- **Wrong year's note.** Asked about Oakville's 2024 asset retirement obligations, the stack answered from the 2023 statement note (57%/37% instead of 67%/33%).
+- **Source wording.** The verified stack calls FIR values "XBRL-tagged" in its answers, an SEC phrase from the generation prompt. The numbers are right but the source label is wrong. Fixing it would be a further prompt change, so it is not done here.
+- **FIR is not the statements.** Only 50% of loaded FIR values appear in the audited statements (evals/municipal/FIR_TIEOUT.md). The questions use only values that do appear, so real-world questions on functional expenses, taxation or user fees would hit this. In the change reports, it means most numeric lines get no page highlight (the lookup needs the printed figure within ±$500).
+- **Hidden-text scan.** It drops whole blocks of Oakville's 2025 budget (invisible "test" strings, 87 blocks) and one 2022 statement table (OPEN_QUESTIONS #50). No question cites them.
+
 ## Change explanations: plain pipeline vs bounded agent (ADR 0036)
 
 These are the change lines of the locked change-set split (ADR 0035): numeric, restatement and risk lines, explained by the investigator. **Plain** is one pass (plan → retrieve → draft → verify). **Agent** adds up to 2 retries with rewritten queries and verifier feedback; its caps are $0.05 and 90 s per line. Both modes use the final stage-3 stack and Haiku 5.5.
