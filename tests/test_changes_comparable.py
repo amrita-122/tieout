@@ -60,9 +60,18 @@ def test_amendment_replaces_its_original() -> None:
     assert [(n.id, o.id) for n, o in pairs(fs)] == [(2, 7)]
 
 
-def test_unlinked_amendment_wins_over_original_of_same_period() -> None:
+def test_partial_amendment_is_never_a_base_or_a_report() -> None:
+    # ADR 0071: unlinked "/A" next to its active original = partial (e.g. Part III only)
     k21a = f(7, "10-K/A", "FY2021", date(2021, 12, 31))
-    assert previous_comparable(K22, [K21, k21a, K22]) == k21a
+    k22a = f(8, "10-K/A", "FY2022", date(2022, 12, 31))
+    fs = [K21, k21a, K22, k22a]
+    assert previous_comparable(K22, fs) == K21
+    assert [(n.id, o.id) for n, o in pairs(fs)] == [(2, 1)]
+
+
+def test_lone_amendment_without_an_original_is_used() -> None:
+    k21a = f(7, "10-K/A", "FY2021", date(2021, 12, 31))
+    assert previous_comparable(K22, [k21a, K22]) == k21a
 
 
 def test_superseded_and_other_entities_are_skipped() -> None:

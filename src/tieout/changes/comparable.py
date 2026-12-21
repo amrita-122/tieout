@@ -2,9 +2,10 @@
 
 A change report compares a filing to the latest prior filing of the same form and
 period type: a 10-K to the previous 10-K, a 10-Q to the 10-Q for the same fiscal
-quarter a year earlier. An amendment (form ending in "/A", or a document another
-document supersedes) replaces its original; superseded and deleted documents are
-never compared against.
+quarter a year earlier. A complete amendment (form ending in "/A", or a document that
+supersedes another) replaces its original; superseded and deleted documents are
+never compared against. A partial amendment (ADR 0071: a "/A" with no supersedes link
+while its original is still active) is neither reported nor used as a base.
 
 Stage 4 builds reports only for consecutive pairs in the corpus (ADR 0035): the
 period ends must be about one year apart. A municipality's audited statements ("FS",
@@ -75,11 +76,24 @@ def _same_type(a: Filing, b: Filing) -> bool:
     return a.base_form in ANNUAL_FORMS or (a.quarter is not None and a.quarter == b.quarter)
 
 
+def _is_partial(f: Filing, active: Sequence[Filing]) -> bool:
+    """A "/A" that `apply_amendment` did not link while its original is still active."""
+    if not f.doc_type.upper().endswith("/A") or f.supersedes_doc_id is not None:
+        return False
+    return any(
+        o.id != f.id
+        and o.entity_id == f.entity_id
+        and o.period_end == f.period_end
+        and o.doc_type.upper() == f.base_form
+        for o in active
+    )
+
+
 def _live(filings: Iterable[Filing]) -> list[Filing]:
-    """Active filings, with every original that an amendment replaces removed."""
+    """Active filings, minus originals an amendment replaces and partial amendments."""
     fs = [f for f in filings if f.status == "active"]
     replaced = {f.supersedes_doc_id for f in fs if f.supersedes_doc_id is not None}
-    return [f for f in fs if f.id not in replaced]
+    return [f for f in fs if f.id not in replaced and not _is_partial(f, fs)]
 
 
 def previous_comparable(doc: Filing, filings: Sequence[Filing]) -> Filing | None:
@@ -87,7 +101,8 @@ def previous_comparable(doc: Filing, filings: Sequence[Filing]) -> Filing | None
 
     "Earlier" means an earlier period, not just an earlier filing date: an amendment
     of the same period is a replacement, not a comparison base. If both an original
-    and an amendment for one period survive (no supersedes link), the amendment wins.
+    and a complete amendment for one period survive, the amendment wins; a partial
+    amendment (no supersedes link, original still active) is skipped (ADR 0071).
     """
     if doc.period_end is None or doc.base_form not in REPORTABLE_FORMS:
         return None

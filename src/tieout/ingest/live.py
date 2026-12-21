@@ -156,14 +156,18 @@ def ingest_filing(
     )
     s.commit()
 
-    # amendment: supersede the original; its dependent reports are rebuilt
+    # amendment: a complete one supersedes the original and its dependent reports are
+    # rebuilt; a partial one stays next to it (ADR 0071)
     if form.endswith("/A"):
         from tieout.changes.amend import apply_amendment
 
         am = apply_amendment(s, doc)
         s.commit()
         res.superseded, res.rerun_reports = am.original_id, am.rerun_reports
-        res.steps.append(f"amends {am.original_id}; reports to rerun {am.rerun_reports}")
+        if am.partial:
+            res.steps.append(f"partial amendment of {am.original_id}: original kept (ADR 0071)")
+        else:
+            res.steps.append(f"amends {am.original_id}; reports to rerun {am.rerun_reports}")
 
     # 5. index into the live version (skips if already indexed)
     version = active_version(s)

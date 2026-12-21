@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session
 
 from tieout.changes.amend import apply_amendment
 from tieout.changes.comparable import load_filings, previous_comparable
-from tieout.db import ChangeRow, DocumentRow, EntityRow, get_engine
+from tieout.db import ChangeRow, DocumentRow, EntityRow, PageRow, get_engine
 
 pytestmark = pytest.mark.db
 
@@ -35,6 +35,12 @@ def doc(s: Session, eid: int, title: str, form: str, end: date, h: str) -> Docum
     s.add(d)
     s.flush()
     return d
+
+
+def pages(s: Session, d: DocumentRow, texts: list[str]) -> None:
+    for i, t in enumerate(texts):
+        s.add(PageRow(document_id=d.id, page_no=i, page_hash=f"{d.id}-{i}", text_clean=t))
+    s.flush()
 
 
 def test_amendment_supersedes_original_and_lists_reports_to_rerun(session: Session) -> None:
@@ -78,3 +84,49 @@ def test_non_amendment_or_no_original_is_a_no_op(session: Session) -> None:
     assert apply_amendment(session, k).original_id is None
     lone = doc(session, ent.id, "U_2021_10KA", "10-K/A", date(2021, 12, 31), "f")
     assert apply_amendment(session, lone).original_id is None and k.status == "active"
+
+
+def test_partial_amendment_keeps_its_original_active(session: Session) -> None:
+    """ADR 0071: a Part III-only 10-K/A (few pages, no MD&A or statements) supersedes nothing."""
+    ent = EntityRow(name="TEST-amend3", entity_type="company")
+    session.add(ent)
+    session.flush()
+    k = doc(session, ent.id, "V_2023_10K", "10-K", date(2023, 12, 31), "g")
+    pages(session, k, ["Item 7. Management's Discussion and Analysis"] + ["x"] * 99)
+    amd = doc(session, ent.id, "V_2023_10KA", "10-K/A", date(2023, 12, 31), "h")
+    pages(session, amd, ["Part III", "Item 10. Directors", "Item 11. Executive Compensation"])
+    r = apply_amendment(session, amd)
+    assert r.original_id == k.id and r.partial and r.rerun_reports == []
+    assert k.status == "active" and amd.supersedes_doc_id is None
+    fs = load_filings(session, ent.id)
+    assert previous_comparable(next(f for f in fs if f.id == k.id), fs) is None
+
+
+def test_short_amendment_with_mdna_and_statements_is_complete(session: Session) -> None:
+    ent = EntityRow(name="TEST-amend4", entity_type="company")
+    session.add(ent)
+    session.flush()
+    k = doc(session, ent.id, "W_2023_10K", "10-K", date(2023, 12, 31), "i")
+    pages(session, k, ["x"] * 100)
+    amd = doc(session, ent.id, "W_2023_10KA", "10-K/A", date(2023, 12, 31), "j")
+    pages(
+        session,
+        amd,
+        [
+            "Item 7. Management's Discussion and Analysis of Financial Condition",
+            "Item 8. Financial Statements and Supplementary Data",
+        ],
+    )
+    r = apply_amendment(session, amd)
+    assert not r.partial and k.status == "superseded" and amd.supersedes_doc_id == k.id
+
+
+def test_amendment_with_half_the_pages_is_complete(session: Session) -> None:
+    ent = EntityRow(name="TEST-amend5", entity_type="company")
+    session.add(ent)
+    session.flush()
+    k = doc(session, ent.id, "Y_2023_10K", "10-K", date(2023, 12, 31), "k")
+    pages(session, k, ["x"] * 10)
+    amd = doc(session, ent.id, "Y_2023_10KA", "10-K/A", date(2023, 12, 31), "l")
+    pages(session, amd, ["y"] * 5)
+    assert not apply_amendment(session, amd).partial and k.status == "superseded"
